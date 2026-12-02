@@ -1,0 +1,7 @@
+app_identifier("net.fannana.mail") # The bundle identifier of your app
+# The Apple team every Fannana app is signed with.
+team_id(ENV.fetch("APPLE_TEAM_ID", "7F7E7D3WVK"))
+
+
+# For more information about the Appfile, see:
+#     https://docs.fastlane.tools/advanced/#appfile

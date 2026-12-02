@@ -1,0 +1,118 @@
+# This file contains the fastlane.tools configuration
+# You can find the documentation at https://docs.fastlane.tools
+#
+# For a list of all available actions, check out
+#
+#     https://docs.fastlane.tools/actions
+#
+# For a list of all available plugins, check out
+#
+#     https://docs.fastlane.tools/plugins/available-plugins
+#
+
+# Uncomment the line if you want fastlane to automatically update itself
+update_fastlane
+
+opt_out_usage
+require 'base64'
+
+default_platform(:ios)
+setup_ci if ENV['CI']
+
+# The Apple team every Fannana app is signed with (APPLE_TEAM_ID overrides it). It signs
+# the build and reaches Dart as a define, where it prefixes the keychain group
+# shared with the notification service extension.
+def fannana_team_id
+  team = ENV.fetch("APPLE_TEAM_ID", "7F7E7D3WVK").strip.upcase
+  UI.user_error!("Set APPLE_TEAM_ID to the Fannana Apple team (developer.apple.com → Membership details).") unless team.match?(/\A[A-Z0-9]{10}\z/)
+  team
+end
+
+platform :ios do
+  desc "Build development version"
+  lane :dev do
+    sync_code_signing(
+      type: "development",
+      git_private_key: ENV["APPLE_CERTIFICATES_SSH_KEY"]
+    )
+    build_app(
+      scheme: "Runner",
+      configuration: "Debug",
+      workspace: "Runner.xcworkspace",
+      export_method: "development",
+      xcargs: "DEVELOPMENT_TEAM=#{fannana_team_id} DART_DEFINES=#{Base64.strict_encode64("APPLE_TEAM_ID=#{fannana_team_id}")},X0ZCX1BBRD0=",
+    )
+  end
+
+  desc "Build and deploy release version"
+  lane :release do
+    # App Store Connect API setup
+    app_store_connect_api_key(
+      key_id: ENV["APPLE_KEY_ID"],
+      issuer_id: ENV["APPLE_ISSUER_ID"],
+      key_content: ENV["APPLE_KEY_CONTENT"]
+    )
+    sync_code_signing(
+      type: "appstore",
+      git_private_key: ENV["APPLE_CERTIFICATES_SSH_KEY"]
+    )
+    # First TestFlight build has no predecessors: latest_testflight_build_number
+    # fails on an empty build list, which breaks the very first release of a
+    # fresh app. Fall back to 1 (the same default CI assumes).
+    build_number = begin
+      latest_testflight_build_number + 1
+    rescue StandardError
+      1
+    end
+    increment_build_number(
+      build_number: build_number
+    )
+    increment_version_number(
+      version_number: last_git_tag.gsub("v", "").split("-").first
+    )
+    # Pass the pubspec version (X.Y.Z, no -rc suffix) to the Dart layer as SENTRY_RELEASE.
+    # Read from pubspec.yaml (same source as CI release.yaml) to guarantee consistency.
+    #
+    # DART_DEFINES must be a comma-separated list of base64-encoded "KEY=VALUE" entries
+    # (matches Flutter's encodeDartDefines in build_info.dart). Flutter 3.38.9 has a bug
+    # where assemble.dart:282 crashes if the base64 string has no '=' padding, which
+    # happens when "SENTRY_RELEASE=X.Y.Z" length is divisible by 3. We append a benign
+    # padding define ("_FB_PAD=") whose base64 always ends in '==' so the joined value
+    # is guaranteed to contain '=', avoiding the Flutter bug.
+    require 'base64'
+    pubspec = File.read(File.expand_path("../../pubspec.yaml", __dir__))
+    sentry_release = pubspec.match(/^version:\s+(\S+)/)[1].split("+").first
+    sentry_define = Base64.strict_encode64("SENTRY_RELEASE=#{sentry_release}")
+    padding_define = Base64.strict_encode64("_FB_PAD=") # always encodes to "X0ZCX1BBRD0="
+    team_define = Base64.strict_encode64("APPLE_TEAM_ID=#{fannana_team_id}")
+    dart_defines_value = "#{sentry_define},#{team_define},#{padding_define}"
+
+    # Detect Flutter DART_DEFINES bug condition. Warn when the bare sentry_define
+    # has no '=' padding (would crash assemble.dart:282 without our workaround),
+    # then hard-fail if the final joined value somehow still lacks '=' so we never
+    # ship a build that would die in xcode_backend.dart.
+    if !sentry_define.include?('=')
+      UI.important("[DART_DEFINES] sentry_define '#{sentry_define}' has no '=' padding " \
+                   "(SENTRY_RELEASE=#{sentry_release} length divisible by 3). " \
+                   "Padding workaround active.")
+    end
+    if !dart_defines_value.include?('=')
+      UI.user_error!("[DART_DEFINES] joined value '#{dart_defines_value}' has no '=' — " \
+                     "Flutter assemble would crash with 'Improperly formatted define flag'. " \
+                     "Check ios/fastlane/Fastfile padding logic.")
+    end
+    UI.message("[DART_DEFINES] final value: #{dart_defines_value}")
+
+    build_app(
+      scheme: "Runner",
+      configuration: "Release",
+      workspace: "Runner.xcworkspace",
+      export_method: "app-store",
+      xcargs: "DEVELOPMENT_TEAM=#{fannana_team_id} DART_DEFINES=#{dart_defines_value}",
+    )
+    upload_to_testflight(
+      skip_waiting_for_build_processing: true,
+      ipa: "Runner.ipa"
+    )
+  end
+end

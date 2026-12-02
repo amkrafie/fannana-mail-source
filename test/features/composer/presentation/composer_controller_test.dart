@@ -1,0 +1,4262 @@
+import 'dart:convert';
+import 'dart:async';
+import 'dart:io';
+
+import 'package:contact/contact/model/capability_contact.dart';
+import 'package:core/data/network/config/dynamic_url_interceptors.dart';
+import 'package:core/utils/logging/app_logger_registry.dart';
+import 'package:core/presentation/resources/image_paths.dart';
+import 'package:core/presentation/state/failure.dart';
+import 'package:core/presentation/state/success.dart';
+import 'package:core/presentation/utils/app_toast.dart';
+import 'package:core/presentation/utils/html_transformer/dom/normalize_line_height_in_style_transformer.dart';
+import 'package:core/presentation/utils/html_transformer/transform_configuration.dart';
+import 'package:core/presentation/utils/responsive_utils.dart';
+import 'package:core/presentation/views/button/tmail_button_widget.dart';
+import 'package:core/utils/html/html_utils.dart';
+import 'package:core/utils/platform_info.dart';
+import 'package:cross_file/cross_file.dart';
+import 'package:dartz/dartz.dart';
+import 'package:desktop_drop/desktop_drop.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:get/get.dart';
+import 'package:html_editor_enhanced/html_editor.dart';
+import 'package:jmap_dart_client/jmap/account_id.dart';
+import 'package:jmap_dart_client/jmap/core/account/account.dart';
+import 'package:jmap_dart_client/jmap/core/capability/capability_identifier.dart';
+import 'package:jmap_dart_client/jmap/core/capability/default_capability.dart';
+import 'package:jmap_dart_client/jmap/core/error/set_error.dart';
+import 'package:jmap_dart_client/jmap/core/id.dart';
+import 'package:jmap_dart_client/jmap/core/session/session.dart';
+import 'package:jmap_dart_client/jmap/core/unsigned_int.dart';
+import 'package:model/autocomplete/auto_complete_pattern.dart';
+import 'package:server_settings/server_settings/capability_server_settings.dart';
+import 'package:jmap_dart_client/jmap/identities/identity.dart';
+import 'package:jmap_dart_client/jmap/mail/email/email.dart';
+import 'package:jmap_dart_client/jmap/mail/email/email_address.dart';
+import 'package:jmap_dart_client/jmap/mail/mailbox/mailbox.dart';
+import 'package:labels/model/label.dart';
+import 'package:linagora_design_flutter/linagora_design_flutter.dart';
+import 'package:mockito/annotations.dart';
+import 'package:mockito/mockito.dart';
+import 'package:model/email/attachment.dart';
+import 'package:model/email/email_action_type.dart';
+import 'package:model/email/prefix_email_address.dart';
+import 'package:model/extensions/account_id_extensions.dart';
+import 'package:model/extensions/session_extension.dart';
+import 'package:model/mailbox/expand_mode.dart';
+import 'package:model/mailbox/presentation_mailbox.dart';
+import 'package:model/upload/file_info.dart';
+import 'package:rich_text_composer/rich_text_composer.dart';
+import 'package:tmail_ui_user/features/base/before_reconnect_manager.dart';
+import 'package:tmail_ui_user/features/caching/caching_manager.dart';
+import 'package:tmail_ui_user/features/caching/utils/cache_utils.dart';
+import 'package:tmail_ui_user/features/composer/domain/exceptions/forbidden_to_send_exception.dart';
+import 'package:tmail_ui_user/features/composer/domain/exceptions/invalid_recipients_exception.dart';
+import 'package:tmail_ui_user/features/composer/domain/exceptions/set_method_exception.dart';
+import 'package:tmail_ui_user/features/composer/domain/repository/composer_repository.dart';
+import 'package:tmail_ui_user/features/composer/domain/state/get_autocomplete_state.dart';
+import 'package:tmail_ui_user/features/composer/domain/state/save_email_as_drafts_state.dart';
+import 'package:tmail_ui_user/features/composer/domain/state/send_email_state.dart';
+import 'package:tmail_ui_user/features/composer/domain/state/update_email_drafts_state.dart';
+import 'package:tmail_ui_user/features/composer/domain/usecases/get_autocomplete_interactor.dart';
+import 'package:tmail_ui_user/features/composer/presentation/extensions/ai_scribe/handle_ai_scribe_in_composer_extension.dart';
+import 'package:tmail_ui_user/features/email/domain/exceptions/email_exceptions.dart';
+import 'package:tmail_ui_user/features/email/domain/state/transform_html_email_content_state.dart';
+import 'package:tmail_ui_user/features/email/domain/state/get_email_content_state.dart';
+import 'package:tmail_ui_user/features/email/domain/state/update_template_email_state.dart' show UpdateTemplateEmailSuccess;
+import 'package:tmail_ui_user/features/composer/domain/usecases/create_new_and_save_email_to_drafts_interactor.dart';
+import 'package:tmail_ui_user/features/composer/domain/usecases/create_new_and_send_email_interactor.dart';
+import 'package:tmail_ui_user/features/composer/domain/usecases/download_image_as_base64_interactor.dart';
+import 'package:tmail_ui_user/features/composer/domain/usecases/save_composer_cache_interactor.dart';
+import 'package:tmail_ui_user/features/composer/presentation/composer_controller.dart';
+import 'package:tmail_ui_user/features/composer/presentation/extensions/handle_recipients_collapsed_extensions.dart';
+import 'package:tmail_ui_user/features/composer/presentation/extensions/update_screen_display_mode_extension.dart';
+import 'package:tmail_ui_user/features/composer/presentation/extensions/setup_list_identities_extension.dart';
+import 'package:tmail_ui_user/features/composer/presentation/extensions/sanitize_signature_in_email_content_extension.dart';
+import 'package:tmail_ui_user/features/composer/presentation/model/create_email_request.dart';
+import 'package:tmail_ui_user/features/upload/presentation/validator/attachment_upload_validation_service.dart';
+import 'package:tmail_ui_user/features/base/model/ui_keys.dart';
+import 'package:tmail_ui_user/features/composer/presentation/composer_view_web.dart';
+import 'package:tmail_ui_user/features/composer/presentation/controller/rich_text_mobile_tablet_controller.dart';
+import 'package:tmail_ui_user/features/composer/presentation/controller/rich_text_web_controller.dart';
+import 'package:tmail_ui_user/features/composer/presentation/extensions/handle_keyboard_shortcut_actions_extension.dart';
+import 'package:tmail_ui_user/features/composer/presentation/extensions/handle_mobile_auto_save_extension.dart';
+import 'package:tmail_ui_user/features/composer/presentation/extensions/get_draft_mailbox_id_for_composer_extension.dart';
+import 'package:tmail_ui_user/features/composer/presentation/extensions/refresh_composer_attachments_extension.dart';
+import 'package:tmail_ui_user/features/composer/presentation/extensions/setup_email_content_extension.dart';
+import 'package:tmail_ui_user/features/composer/presentation/extensions/setup_email_request_read_receipt_flag_extension.dart';
+import 'package:tmail_ui_user/features/composer/presentation/extensions/setup_selected_identity_extension.dart';
+import 'package:tmail_ui_user/features/delegation/domain/model/active_account.dart';
+import 'package:tmail_ui_user/features/delegation/presentation/model/shown_account_capabilities.dart';
+import 'package:tmail_ui_user/features/composer/presentation/manager/drive_attachment_handler.dart';
+import 'package:tmail_ui_user/features/composer/presentation/manager/composer_manager.dart';
+import 'package:tmail_ui_user/features/composer/presentation/manager/web_composer_reload_cache_handler.dart';
+import 'package:tmail_ui_user/features/composer/presentation/manager/web_composer_reload_snapshot_builder.dart';
+import 'package:tmail_ui_user/features/composer/presentation/model/formatting_options_state.dart';
+import 'package:tmail_ui_user/features/composer/presentation/model/saved_composing_email.dart';
+import 'package:tmail_ui_user/features/composer/presentation/model/screen_display_mode.dart';
+import 'package:tmail_ui_user/features/composer/presentation/providers/composer_auto_save_notifier.dart';
+import 'package:tmail_ui_user/features/composer/presentation/widgets/domain_activation_pending_dialog.dart';
+import 'package:tmail_ui_user/features/email/domain/usecases/get_email_content_interactor.dart';
+import 'package:tmail_ui_user/features/email/domain/usecases/print_email_interactor.dart';
+import 'package:tmail_ui_user/features/email/domain/usecases/save_template_email_interactor.dart';
+import 'package:tmail_ui_user/features/email/domain/usecases/transform_html_email_content_interactor.dart';
+import 'package:tmail_ui_user/features/email/presentation/model/composer_arguments.dart';
+import 'package:tmail_ui_user/features/labels/presentation/label_controller.dart';
+import 'package:tmail_ui_user/features/login/data/network/interceptors/authorization_interceptors.dart';
+import 'package:tmail_ui_user/features/login/domain/usecases/delete_authority_oidc_interactor.dart';
+import 'package:tmail_ui_user/features/login/domain/usecases/delete_credential_interactor.dart';
+import 'package:tmail_ui_user/features/mailbox_dashboard/presentation/controller/mailbox_dashboard_controller.dart';
+import 'package:tmail_ui_user/features/mailbox_dashboard/data/datasource_impl/composer_session_cache_datasource_impl.dart';
+import 'package:tmail_ui_user/features/mailbox_dashboard/data/model/composer_cache.dart';
+import 'package:tmail_ui_user/features/mailbox_dashboard/data/repository/composer_reload_cache_repository_impl.dart';
+import 'package:tmail_ui_user/features/mailbox_dashboard/domain/usecases/save_composer_reload_cache_interactor.dart';
+import 'package:tmail_ui_user/features/mailbox_dashboard/presentation/model/draggable_app_state.dart';
+import 'package:tmail_ui_user/features/manage_account/data/local/language_cache_manager.dart';
+import 'package:tmail_ui_user/features/manage_account/domain/model/preferences/ai_scribe_config.dart';
+import 'package:tmail_ui_user/features/manage_account/domain/state/get_all_identities_state.dart';
+import 'package:tmail_ui_user/features/manage_account/domain/usecases/get_all_identities_interactor.dart';
+import 'package:tmail_ui_user/features/manage_account/domain/usecases/log_out_oidc_interactor.dart';
+import 'package:tmail_ui_user/features/network_connection/presentation/network_connection_controller.dart';
+import 'package:tmail_ui_user/features/paywall/presentation/paywall_launcher.dart';
+import 'package:tmail_ui_user/features/paywall/presentation/providers/premium_cta_provider.dart';
+import 'package:server_settings/server_settings/tmail_server_settings.dart';
+import 'package:tmail_ui_user/features/server_settings/domain/state/get_server_setting_state.dart';
+import 'package:tmail_ui_user/features/server_settings/domain/usecases/get_server_setting_interactor.dart';
+import 'package:tmail_ui_user/features/upload/domain/usecases/local_file_picker_interactor.dart';
+import 'package:tmail_ui_user/features/upload/domain/usecases/local_image_picker_interactor.dart';
+import 'package:tmail_ui_user/features/upload/presentation/controller/upload_controller.dart';
+import 'package:tmail_ui_user/features/upload/presentation/model/drive_oversize_transfer_state.dart';
+import 'package:tmail_ui_user/features/upload/presentation/model/upload_file_state.dart';
+import 'package:tmail_ui_user/features/upload/presentation/providers/drive_oversize_transfer_notifier.dart';
+import 'package:tmail_ui_user/main/bindings/network/binding_tag.dart';
+import 'package:tmail_ui_user/main/exceptions/thrower/cache_exception_thrower.dart';
+import 'package:tmail_ui_user/main/localizations/app_localizations.dart';
+import 'package:tmail_ui_user/main/providers/app_provider_container.dart';
+import 'package:tmail_ui_user/main/universal_import/html_stub.dart' as html;
+import 'package:tmail_ui_user/main/providers/workplace/drive_attachment_uri_value_notifier_provider.dart';
+import 'package:tmail_ui_user/main/providers/workplace/drive_oversize_uploader_provider.dart';
+import 'package:tmail_ui_user/main/utils/app_config.dart';
+import 'package:tmail_ui_user/main/utils/toast_manager.dart';
+import 'package:tmail_ui_user/main/utils/twake_app_manager.dart';
+import 'package:uuid/uuid.dart';
+import 'package:universal_html/html.dart' as browser_html;
+import 'package:workplace/data/transport/workplace_access_mode_runner.dart';
+import 'package:workplace/domain/entity/drive_document.dart';
+import 'package:workplace/domain/repository/workplace_repository.dart';
+import 'package:workplace/domain/usecase/exchange_drive_token_interactor.dart';
+import 'package:workplace/domain/usecase/upload_drive_file_interactor.dart';
+import 'package:workplace/presentation/model/drive_pick_state.dart';
+
+import '../../../fixtures/account_fixtures.dart';
+import '../../../fixtures/capturing_log_handler.dart';
+import '../../../fixtures/delegation_fixtures.dart';
+import '../../../fixtures/recording_paywall_launcher.dart';
+import '../../../fixtures/session_fixtures.dart';
+import '../../../fixtures/widget_fixtures.dart';
+import '../../../mocks/mock_web_view_platform.dart';
+import 'composer_controller_test.mocks.dart';
+
+mockControllerCallback() => InternalFinalCallback<void>(callback: () {});
+const fallbackGenerators = {
+  #onStart: mockControllerCallback,
+  #onDelete: mockControllerCallback,
+};
+
+class MockRichTextWebController extends Mock implements RichTextWebController {
+  final _editorController = MockHtmlEditorController();
+
+  @override
+  Rx<FormattingOptionsState> get formattingOptionsState => 
+    FormattingOptionsState.disabled.obs;
+
+  @override
+  bool get isFormattingOptionsEnabled => formattingOptionsState.value == FormattingOptionsState.enabled;
+
+  @override
+  HtmlEditorController get editorController => _editorController;
+
+  bool isCodeViewOnForTest = false;
+
+  @override
+  bool get codeViewEnabled => isCodeViewOnForTest;
+
+  bool isCodeViewBusyForTest = false;
+
+  @override
+  bool get isCodeViewBusy => isCodeViewBusyForTest;
+
+  @override
+  Future<void> setEnableCodeView() async {}
+}
+
+class MockLabelController extends Mock implements LabelController {
+  @override
+  RxList<Label> get labels => RxList([]);
+
+  @override
+  Rx<ExpandMode> get labelListExpandMode => Rx(ExpandMode.EXPAND);
+}
+
+class MockMailboxDashBoardController extends Mock implements MailboxDashBoardController {
+  ComposerManager? currentComposerManager;
+
+  @override
+  ComposerManager get composerManager => currentComposerManager!;
+
+  @override
+  final DynamicUrlInterceptors dynamicUrlInterceptors =
+      DynamicUrlInterceptors()..setJmapUrl('https://jmap.domain.tld');
+
+  @override
+  InternalFinalCallback<void> get onStart => mockControllerCallback();
+  @override
+  InternalFinalCallback<void> get onDelete => mockControllerCallback();
+
+  // Overridable so a test can reproduce a session torn down mid-logout.
+  @override
+  AccountId? currentAccountId = AccountFixtures.aliceAccountId;
+  @override
+  Session? currentSession = SessionFixtures.aliceSession;
+
+  /// Override instead of `when`: non-nullable mixin getter cannot be stubbed safely.
+  ShownAccountCapabilities shownAccountCapabilitiesOverride =
+      ShownAccountCapabilities.of(null);
+
+  @override
+  ShownAccountCapabilities get shownAccountCapabilities =>
+      shownAccountCapabilitiesOverride;
+
+  @override
+  Rxn<AccountId> get accountId => Rxn(currentAccountId);
+  /// The shown mailbox when it is not my own account.
+  AccountId? shownAccountIdOverride;
+
+  // Composer reads the shown mailbox through activeAccountId (ADR-0114).
+  @override
+  AccountId? get activeAccountId => shownAccountIdOverride ?? currentAccountId;
+  @override
+  Session? get sessionCurrent => currentSession;
+
+  final RxString _ownEmailAddress =
+      SessionFixtures.aliceSession.getOwnEmailAddressOrEmpty().obs;
+
+  /// When set, the session owner of the shown mailbox (empty for username-only).
+  String? sessionOwnerEmailAddress;
+
+  @override
+  RxString get ownEmailAddress => _ownEmailAddress;
+
+  @override
+  String get ownerEmailAddress {
+    final shown = sessionOwnerEmailAddress ?? _ownEmailAddress.value;
+    if (shown.isNotEmpty) return shown;
+    if (activeAccountId == null || activeAccountId == accountId.value) {
+      return _ownEmailAddress.value;
+    }
+    return '';
+  }
+
+  @override
+  Set<String> get ownerEmailAddresses {
+    final address = ownerEmailAddress;
+    return {if (address.isNotEmpty) address};
+  }
+
+  @override
+  Rxn<DraggableAppState> get attachmentDraggableAppState => Rxn(DraggableAppState.inActive);
+  @override
+  bool get isAttachmentDraggableAppActive => attachmentDraggableAppState.value == DraggableAppState.active;
+
+  final Rxn<DraggableAppState> _localFileDraggableAppState = Rxn(DraggableAppState.inActive);
+  @override
+  Rxn<DraggableAppState> get localFileDraggableAppState => _localFileDraggableAppState;
+  @override
+  bool get isLocalFileDraggableAppActive => localFileDraggableAppState.value == DraggableAppState.active;
+
+  @override
+  Map<Role, MailboxId> get mapDefaultMailboxIdByRole => {PresentationMailbox.roleDrafts: MailboxId(Id('value'))};
+
+  @override
+  String get baseDownloadUrl => '';
+
+  @override
+  int get minInputLengthAutocomplete => AppConfig.defaultMinInputLengthAutocomplete;
+
+  @override
+  Map<MailboxId, PresentationMailbox> get mapMailboxById => {};
+
+  @override
+  RxBool get isAppGridDialogDisplayed => false.obs;
+
+  @override
+  RxBool get isDrawerOpened => false.obs;
+
+  @override
+  RxBool get isContextMenuOpened => false.obs;
+
+  @override
+  RxBool get isPopupMenuOpened => false.obs;
+
+  @override
+  Rx<AIScribeConfig> get cachedAIScribeConfig => AIScribeConfig.initial().obs;
+
+  /// Accounts whose AI capability has a Scribe endpoint.
+  Set<AccountId> scribeEndpointAccountIds = {};
+
+  @override
+  bool isAIScribeEndpointAvailable({Session? session, AccountId? accountId}) {
+    return scribeEndpointAccountIds.contains(accountId);
+  }
+
+  @override
+  bool validateSendingEmailFailedWhenNetworkIsLostOnMobile(dynamic failure) => false;
+
+  @override
+  LabelController get labelController => MockLabelController();
+}
+
+class _MockComposerManager extends Mock implements ComposerManager {
+  @override
+  int getComposerIndex(String id) => 0;
+}
+
+typedef _OverQuotaPremiumTestCase = ({
+  String description,
+  String? paywallTemplate,
+  bool shouldOfferIncreaseSpace,
+});
+
+typedef _OverQuotaDraftDependencies = ({
+  ComposerController controller,
+  MockRichTextWebController richTextWebController,
+  MockUploadController uploadController,
+  MockComposerRepository composerRepository,
+  MockCreateNewAndSaveEmailToDraftsInteractor saveDraftInteractor,
+  String emailContent,
+  Attachment attachment,
+});
+
+RecordingPaywallLauncher _arrangeOverQuotaDraftScenario(
+  _OverQuotaDraftDependencies dependencies,
+) {
+  PlatformInfo.isTestingForWeb = true;
+  addTearDown(() => PlatformInfo.isTestingForWeb = false);
+  InAppWebViewPlatform.instance = MockWebViewPlatform();
+  final paywallLauncher = RecordingPaywallLauncher();
+  when(dependencies.uploadController.uploadInlineViewState).thenReturn(
+    Rx(Right(UIState.idle)));
+  when(dependencies.uploadController.listUploadAttachments).thenReturn(
+    RxList<UploadFileState>());
+  when(dependencies.uploadController.attachmentsUploaded).thenReturn(
+    [dependencies.attachment],
+  );
+  when(dependencies.composerRepository.removeCollapsedExpandedSignatureEffect(
+    emailContent: anyNamed('emailContent'),
+  )).thenAnswer((_) async => dependencies.emailContent);
+  when(dependencies.saveDraftInteractor.execute(
+    createEmailRequest: anyNamed('createEmailRequest'),
+    cancelToken: anyNamed('cancelToken'),
+  )).thenAnswer((_) => Stream.value(
+    Left(SaveEmailAsDraftsFailure(SetMethodException({
+      Id('draft'): SetError(SetError.overQuota),
+    }))),
+  ));
+  return paywallLauncher;
+}
+
+Future<AppLocalizations> _pumpOverQuotaDraftFailure(
+  WidgetTester tester,
+  _OverQuotaDraftDependencies dependencies,
+  _OverQuotaPremiumTestCase testCase,
+  RecordingPaywallLauncher paywallLauncher,
+) async {
+  Get.put(dependencies.controller);
+  dependencies.controller.richTextWebController =
+      dependencies.richTextWebController;
+  dependencies.controller.setTextEditorWeb(dependencies.emailContent);
+  dependencies.controller.composerArguments.value = ComposerArguments();
+
+  final providerContainer = ProviderContainer(overrides: [
+    paywallLauncherProvider.overrideWithValue(paywallLauncher),
+    premiumCtaProvider.overrideWith((ref, _) {
+      final paywallTemplate = testCase.paywallTemplate;
+      return paywallTemplate == null
+          ? const PremiumCtaUnavailable(
+              PremiumCtaUnavailableReason.paywallNotConfigured,
+            )
+          : PremiumCtaAvailable(Uri.parse(paywallTemplate));
+    }),
+  ]);
+  addTearDown(providerContainer.dispose);
+  await tester.pumpWidget(WidgetFixtures.makeTestableWidget(
+    child: const Stack(children: [ComposerView()]),
+    providerContainer: providerContainer,
+  ));
+  await tester.pump();
+
+  final saveAsDraftButton = find.ancestor(
+    of: find.byType(InkWell),
+    matching: find.byWidgetPredicate(
+      (widget) => widget is TMailButtonWidget
+        && widget.icon == ImagePaths().icSaveToDraft,
+    ),
+  );
+  await tester.tap(saveAsDraftButton);
+  await tester.pump();
+  await untilCalled(dependencies.saveDraftInteractor.execute(
+    createEmailRequest: anyNamed('createEmailRequest'),
+    cancelToken: anyNamed('cancelToken'),
+  ));
+  await tester.pumpAndSettle();
+
+  return AppLocalizations.of(tester.element(find.byType(ComposerView)));
+}
+
+Future<void> _verifyOverQuotaPremiumAction(
+  WidgetTester tester,
+  _OverQuotaPremiumTestCase testCase,
+  AppLocalizations appLocalizations,
+  RecordingPaywallLauncher paywallLauncher,
+) async {
+  expect(
+    find.text(appLocalizations.increaseYourSpace),
+    testCase.shouldOfferIncreaseSpace ? findsOneWidget : findsNothing,
+  );
+  expect(find.text(appLocalizations.edit), findsOneWidget);
+  expect(find.text(appLocalizations.closeAnyway), findsNothing);
+
+  await tester.tap(find.text(
+    testCase.shouldOfferIncreaseSpace
+        ? appLocalizations.increaseYourSpace
+        : appLocalizations.edit,
+  ));
+  await tester.pumpAndSettle();
+
+  expect(
+    paywallLauncher.launchCount,
+    testCase.shouldOfferIncreaseSpace ? 1 : 0,
+  );
+  expect(
+    paywallLauncher.launchedDestination,
+    testCase.paywallTemplate == null
+        ? null
+        : Uri.parse(testCase.paywallTemplate!),
+  );
+}
+
+/// Readable, so it is not a folder, but its size lookup fails.
+class _SizeFailingXFile extends XFile {
+  _SizeFailingXFile(super.path);
+
+  @override
+  Future<int> length() => Future.error(const FileSystemException('size lookup failed'));
+}
+
+/// Drops [files] on the composer and returns the error toast it shows,
+/// closing the loading dialog when the drop fails inside it.
+Future<String?> _dropAndCaptureErrorToast(
+  WidgetTester tester,
+  ComposerController controller,
+  MockAppToast appToast,
+  List<XFile> files,
+) async {
+  String? message;
+  when(appToast.showToastErrorMessage(any, any)).thenAnswer(
+    (invocation) => message = invocation.positionalArguments[1] as String,
+  );
+
+  await tester.runAsync(() async {
+    late BuildContext context;
+    await tester.pumpWidget(WidgetFixtures.makeTestableWidget(
+      child: Builder(builder: (ctx) {
+        context = ctx;
+        return const SizedBox.shrink();
+      }),
+    ));
+    await tester.pump();
+
+    controller.onLocalFileDropZoneListener(
+      context: context,
+      details: DropDoneDetails(files: files, localPosition: Offset.zero, globalPosition: Offset.zero),
+      maxWidth: 600,
+    );
+
+    for (var i = 0; i < 100 && message == null; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      await tester.pump();
+      if (find.text('Close').evaluate().isNotEmpty) await tester.tap(find.text('Close'));
+    }
+  });
+  return message;
+}
+
+/// Never reached: the runner below fails before any Workplace request.
+class _UnusedWorkplaceRepository extends Fake implements WorkplaceRepository {}
+
+/// Drive enabled, with a runner that has no OIDC token: the recovery takes
+/// over, then fails its batch before sending anything.
+ProviderContainer _buildDriveRecoveryContainer() {
+  final repository = _UnusedWorkplaceRepository();
+  return ProviderContainer(overrides: [
+    driveAttachmentUriValueProvider.overrideWithValue(
+      ValueNotifier<Uri?>(Uri.parse('https://platform.example.com')),
+    ),
+    driveOversizeUploaderProvider.overrideWithValue((
+      runner: WorkplaceAccessModeRunner(
+        exchangeTokenInteractor: ExchangeDriveTokenInteractor(repository),
+        oidcTokenGetter: () => null,
+        oidcRefreshTrigger: () async => null,
+      ),
+      interactor: UploadDriveFileInteractor(repository),
+    )),
+  ]);
+}
+
+/// The file names of every Drive batch the recovery starts in [container].
+List<List<String>> _recordStartedDriveBatches(ProviderContainer container) {
+  final batches = <List<String>>[];
+  container.listen<List<DriveOversizeTransferState>>(driveOversizeTransferProvider, (previous, rows) {
+    if ((previous?.isEmpty ?? true) && rows.isNotEmpty) {
+      batches.add(rows.map((row) => row.fileName).toList());
+    }
+  });
+  return batches;
+}
+
+@GenerateNiceMocks([
+  // Base controller mock specs
+  MockSpec<CachingManager>(),
+  MockSpec<LanguageCacheManager>(),
+  MockSpec<AuthorizationInterceptors>(),
+  MockSpec<DynamicUrlInterceptors>(),
+  MockSpec<DeleteCredentialInteractor>(),
+  MockSpec<LogoutOidcInteractor>(),
+  MockSpec<DeleteAuthorityOidcInteractor>(),
+  MockSpec<AppToast>(),
+  MockSpec<ImagePaths>(),
+  MockSpec<ResponsiveUtils>(),
+  MockSpec<Uuid>(),
+  MockSpec<ToastManager>(),
+  MockSpec<TwakeAppManager>(),
+
+  // Composer controller mock specs
+  MockSpec<LocalFilePickerInteractor>(),
+  MockSpec<LocalImagePickerInteractor>(),
+  MockSpec<GetEmailContentInteractor>(),
+  MockSpec<GetAllIdentitiesInteractor>(),
+  MockSpec<UploadController>(fallbackGenerators: fallbackGenerators),
+  MockSpec<SaveComposerCacheInteractor>(),
+  MockSpec<DownloadImageAsBase64Interactor>(),
+  MockSpec<TransformHtmlEmailContentInteractor>(),
+  MockSpec<GetServerSettingInteractor>(),
+  MockSpec<CreateNewAndSendEmailInteractor>(),
+  MockSpec<CreateNewAndSaveEmailToDraftsInteractor>(),
+  MockSpec<PrintEmailInteractor>(),
+  MockSpec<ComposerRepository>(),
+  MockSpec<SaveTemplateEmailInteractor>(),
+  MockSpec<GetAutoCompleteInteractor>(),
+  MockSpec<AttachmentUploadValidationService>(),
+
+  // Additional Getx dependencies mock specs
+  MockSpec<NetworkConnectionController>(fallbackGenerators: fallbackGenerators),
+  MockSpec<BeforeReconnectManager>(),
+  MockSpec<RichTextMobileTabletController>(fallbackGenerators: fallbackGenerators),
+  MockSpec<CacheExceptionThrower>(),
+
+  // Additional misc dependencies mock specs
+  MockSpec<HtmlEditorApi>(),
+  MockSpec<HtmlEditorController>(),
+  MockSpec<InAppWebViewController>(),
+])
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  // Declaration base controller
+  late MockCachingManager mockCachingManager;
+  late MockLanguageCacheManager mockLanguageCacheManager;
+  late MockAuthorizationInterceptors mockAuthorizationInterceptors;
+  late MockDynamicUrlInterceptors mockDynamicUrlInterceptors;
+  late MockDeleteCredentialInteractor mockDeleteCredentialInteractor;
+  late MockLogoutOidcInteractor mockLogoutOidcInteractor;
+  late MockDeleteAuthorityOidcInteractor mockDeleteAuthorityOidcInteractor;
+  late MockAppToast mockAppToast;
+  late MockUuid mockUuid;
+  late MockToastManager mockToastManager;
+  late MockTwakeAppManager mockTwakeAppManager;
+
+  // Declaration composer controller
+  late ComposerController? composerController;
+  late MockLocalFilePickerInteractor mockLocalFilePickerInteractor;
+  late MockLocalImagePickerInteractor mockLocalImagePickerInteractor;
+  late MockGetEmailContentInteractor mockGetEmailContentInteractor;
+  late MockGetAllIdentitiesInteractor mockGetAllIdentitiesInteractor;
+  late MockUploadController mockUploadController;
+  late MockSaveComposerCacheInteractor mockSaveComposerCacheInteractor;
+  late MockDownloadImageAsBase64Interactor mockDownloadImageAsBase64Interactor;
+  late MockTransformHtmlEmailContentInteractor mockTransformHtmlEmailContentInteractor;
+  late MockGetServerSettingInteractor mockGetServerSettingInteractor;
+  late MockCreateNewAndSendEmailInteractor mockCreateNewAndSendEmailInteractor;
+  late MockCreateNewAndSaveEmailToDraftsInteractor mockCreateNewAndSaveEmailToDraftsInteractor;
+  late MockPrintEmailInteractor mockPrintEmailInteractor;
+  late MockComposerRepository mockComposerRepository;
+  late MockSaveTemplateEmailInteractor mockSaveTemplateEmailInteractor;
+
+  // Declaration Getx dependencies
+  final mockMailboxDashBoardController = MockMailboxDashBoardController();
+  final mockNetworkConnectionController = MockNetworkConnectionController();
+  final mockBeforeReconnectManager = MockBeforeReconnectManager();
+  final mockRichTextMobileTabletController = MockRichTextMobileTabletController();
+  final mockRichTextWebController = MockRichTextWebController();
+  final mockCacheExceptionThrower = MockCacheExceptionThrower();
+
+  // Declaration misc dependencies
+  late MockHtmlEditorApi mockHtmlEditorApi;
+
+  ComposerController createComposerController({
+    String? composerId,
+    ComposerArguments? arguments,
+  }) => ComposerController(
+    mockLocalFilePickerInteractor,
+    mockLocalImagePickerInteractor,
+    mockGetEmailContentInteractor,
+    mockGetAllIdentitiesInteractor,
+    mockUploadController,
+    mockSaveComposerCacheInteractor,
+    mockDownloadImageAsBase64Interactor,
+    mockTransformHtmlEmailContentInteractor,
+    mockGetServerSettingInteractor,
+    mockCreateNewAndSendEmailInteractor,
+    mockCreateNewAndSaveEmailToDraftsInteractor,
+    mockPrintEmailInteractor,
+    mockComposerRepository,
+    mockSaveTemplateEmailInteractor,
+    composerId: composerId,
+    composerArgs: arguments,
+  );
+
+  setUp(() {
+    Get.testMode = true;
+
+    // Mock base controller
+    mockCachingManager = MockCachingManager();
+    mockLanguageCacheManager = MockLanguageCacheManager();
+    mockAuthorizationInterceptors = MockAuthorizationInterceptors();
+    mockDynamicUrlInterceptors = MockDynamicUrlInterceptors();
+    mockDeleteCredentialInteractor = MockDeleteCredentialInteractor();
+    mockLogoutOidcInteractor = MockLogoutOidcInteractor();
+    mockDeleteAuthorityOidcInteractor = MockDeleteAuthorityOidcInteractor();
+    mockAppToast = MockAppToast();
+    mockUuid = MockUuid();
+    mockToastManager = MockToastManager();
+    mockTwakeAppManager = MockTwakeAppManager();
+
+    Get.put<CachingManager>(mockCachingManager);
+    Get.put<LanguageCacheManager>(mockLanguageCacheManager);
+    Get.put<AuthorizationInterceptors>(mockAuthorizationInterceptors);
+    Get.put<AuthorizationInterceptors>(
+      mockAuthorizationInterceptors,
+      tag: BindingTag.isolateTag,
+    );
+    Get.put<DynamicUrlInterceptors>(mockDynamicUrlInterceptors);
+    Get.put<DeleteCredentialInteractor>(mockDeleteCredentialInteractor);
+    Get.put<LogoutOidcInteractor>(mockLogoutOidcInteractor);
+    Get.put<DeleteAuthorityOidcInteractor>(mockDeleteAuthorityOidcInteractor);
+    Get.put<AppToast>(mockAppToast);
+    Get.put<ImagePaths>(ImagePaths());
+    Get.put<ResponsiveUtils>(ResponsiveUtils());
+    Get.put<Uuid>(mockUuid);
+    Get.put<ToastManager>(mockToastManager);
+    Get.put<TwakeAppManager>(mockTwakeAppManager);
+
+    // Mock Getx controllers
+    // Reset the shared drag state so it does not leak between tests.
+    mockMailboxDashBoardController.localFileDraggableAppState.value = DraggableAppState.inActive;
+    mockMailboxDashBoardController.sessionOwnerEmailAddress = null;
+    mockMailboxDashBoardController.ownEmailAddress.value =
+        SessionFixtures.aliceSession.getOwnEmailAddressOrEmpty();
+    Get.put<MailboxDashBoardController>(mockMailboxDashBoardController);
+    Get.put<NetworkConnectionController>(mockNetworkConnectionController);
+    Get.put<BeforeReconnectManager>(mockBeforeReconnectManager);
+    Get.put<RichTextMobileTabletController>(mockRichTextMobileTabletController);
+    Get.put<CacheExceptionThrower>(mockCacheExceptionThrower);
+
+    // Mock composer controller
+    mockLocalFilePickerInteractor = MockLocalFilePickerInteractor();
+    mockLocalImagePickerInteractor = MockLocalImagePickerInteractor();
+    mockGetEmailContentInteractor = MockGetEmailContentInteractor();
+    mockGetAllIdentitiesInteractor = MockGetAllIdentitiesInteractor();
+    mockUploadController = MockUploadController();
+    mockSaveComposerCacheInteractor = MockSaveComposerCacheInteractor();
+    mockDownloadImageAsBase64Interactor = MockDownloadImageAsBase64Interactor();
+    mockTransformHtmlEmailContentInteractor = MockTransformHtmlEmailContentInteractor();
+    mockGetServerSettingInteractor = MockGetServerSettingInteractor();
+    mockCreateNewAndSendEmailInteractor = MockCreateNewAndSendEmailInteractor();
+    mockCreateNewAndSaveEmailToDraftsInteractor = MockCreateNewAndSaveEmailToDraftsInteractor();
+    mockPrintEmailInteractor = MockPrintEmailInteractor();
+    mockComposerRepository = MockComposerRepository();
+    mockSaveTemplateEmailInteractor = MockSaveTemplateEmailInteractor();
+
+    composerController = createComposerController();
+
+    mockHtmlEditorApi = MockHtmlEditorApi();
+  });
+
+  tearDown(() {
+    Get.reset();
+    composerController = null;
+  });
+
+  test(
+    'ownEmailAddress falls back to the identity-derived address when the session username is not an email',
+    () {
+      mockMailboxDashBoardController.sessionOwnerEmailAddress = '';
+      mockMailboxDashBoardController.ownEmailAddress.value = 'alice@domain.tld';
+
+      expect(composerController!.ownEmailAddress, 'alice@domain.tld');
+    },
+  );
+
+  group('ComposerController test:', () {
+    group('hash draft email test:', () {
+      const emailContent = 'some email content';
+      const emailSubject = 'some email subject';
+      final toRecipient = EmailAddress('to', 'to@linagora.com');
+      final ccRecipient = EmailAddress('cc', 'cc@linagora.com');
+      final bccRecipient = EmailAddress('bcc', 'bcc@linagora.com');
+      final replyToRecipient = EmailAddress('replyTo', 'replyTo@linagora.com');
+      final identity = Identity();
+      final attachment = Attachment();
+      const alwaysReadReceiptEnabled = false;
+      const isMarkAsImportant = false;
+
+      group('email action type is EmailActionType.compose:', () {
+        test(
+          'Should update _savedEmailDraftHash\n'
+          'When screenDisplayMode is normal',
+        () async {
+          // arrange
+          final composerArguments = ComposerArguments(
+            emailActionType: EmailActionType.compose,
+            displayMode: ScreenDisplayMode.normal,
+            identities: [identity],
+            selectedIdentityId: identity.id,
+          );
+          composerController?.composerArguments.value = composerArguments;
+          composerController?.richTextMobileTabletController = mockRichTextMobileTabletController;
+          composerController?.subjectEmail.value = emailSubject;
+          composerController?.listToEmailAddress = [toRecipient];
+          composerController?.listCcEmailAddress = [ccRecipient];
+          composerController?.listBccEmailAddress = [bccRecipient];
+          composerController?.listReplyToEmailAddress = [replyToRecipient];
+          composerController?.hasRequestReadReceipt.value = alwaysReadReceiptEnabled;
+          composerController?.isMarkAsImportant.value = isMarkAsImportant;
+          composerController?.screenDisplayMode.value = composerArguments.displayMode;
+          composerController?.currentEmailActionType = composerArguments.emailActionType;
+          composerController?.listFromIdentities.value = composerArguments.identities!;
+
+          when(mockRichTextMobileTabletController.htmlEditorApi).thenReturn(mockHtmlEditorApi);
+          when(mockHtmlEditorApi.getText()).thenAnswer((_) async => emailContent);
+          when(mockUploadController.attachmentsUploaded).thenReturn([attachment]);
+          when(mockComposerRepository.removeCollapsedExpandedSignatureEffect(
+            emailContent: anyNamed('emailContent'),
+          )).thenAnswer((_) async => emailContent);
+
+          final savedEmailDraft = SavedComposingEmail(
+            content: emailContent,
+            subject: emailSubject,
+            toRecipients: {toRecipient},
+            ccRecipients: {ccRecipient},
+            bccRecipients: {bccRecipient},
+            replyToRecipients: {replyToRecipient},
+            identity: identity,
+            attachments: [attachment],
+            hasReadReceipt: alwaysReadReceiptEnabled,
+            isMarkAsImportant: isMarkAsImportant,
+          );
+          
+          // act
+          composerController?.setupSelectedIdentity();
+
+          await untilCalled(mockHtmlEditorApi.onDocumentChanged());
+          await untilCalled(mockHtmlEditorApi.getText());
+          await untilCalled(
+              mockComposerRepository.removeCollapsedExpandedSignatureEffect(
+                  emailContent: anyNamed('emailContent')));
+
+          // assert
+          expect(
+            composerController?.savedEmailDraftHash,
+            equals(savedEmailDraft.asString().hashCode),
+          );
+        });
+
+        test(
+          'Should update _savedEmailDraftHash\n'
+          'When screenDisplayMode is minimize',
+        () async {
+          // arrange
+          final composerArguments = ComposerArguments(
+            emailActionType: EmailActionType.compose,
+            displayMode: ScreenDisplayMode.minimize,
+            identities: [identity],
+            selectedIdentityId: identity.id,
+          );
+          composerController?.composerArguments.value = composerArguments;
+          composerController?.richTextMobileTabletController = mockRichTextMobileTabletController;
+          composerController?.subjectEmail.value = emailSubject;
+          composerController?.listToEmailAddress = [toRecipient];
+          composerController?.listCcEmailAddress = [ccRecipient];
+          composerController?.listBccEmailAddress = [bccRecipient];
+          composerController?.listReplyToEmailAddress = [replyToRecipient];
+          composerController?.hasRequestReadReceipt.value = alwaysReadReceiptEnabled;
+          composerController?.isMarkAsImportant.value = isMarkAsImportant;
+          composerController?.screenDisplayMode.value = composerArguments.displayMode;
+          composerController?.currentEmailActionType = composerArguments.emailActionType;
+          composerController?.listFromIdentities.value = composerArguments.identities!;
+
+          when(mockRichTextMobileTabletController.htmlEditorApi).thenReturn(mockHtmlEditorApi);
+          when(mockHtmlEditorApi.getText()).thenAnswer((_) async => emailContent);
+          when(mockUploadController.attachmentsUploaded).thenReturn([attachment]);
+          when(mockComposerRepository.removeCollapsedExpandedSignatureEffect(
+            emailContent: anyNamed('emailContent'),
+          )).thenAnswer((_) async => emailContent);
+
+          final savedEmailDraft = SavedComposingEmail(
+            content: emailContent,
+            subject: emailSubject,
+            toRecipients: {toRecipient},
+            ccRecipients: {ccRecipient},
+            bccRecipients: {bccRecipient},
+            replyToRecipients: {replyToRecipient},
+            identity: identity,
+            attachments: [attachment],
+            hasReadReceipt: alwaysReadReceiptEnabled,
+            isMarkAsImportant: isMarkAsImportant,
+          );
+
+          // act
+          composerController?.setupSelectedIdentityWithoutApplySignature();
+
+          await untilCalled(mockHtmlEditorApi.getText());
+          await untilCalled(
+              mockComposerRepository.removeCollapsedExpandedSignatureEffect(
+                  emailContent: anyNamed('emailContent')));
+
+          // assert
+          expect(
+            composerController?.savedEmailDraftHash,
+            equals(savedEmailDraft.asString().hashCode),
+          );
+        });
+
+        testWidgets(
+          'Should update _savedEmailDraftHash\n'
+          'When user click save draft button\n'
+          'And SaveEmailAsDraftsSuccess is returned',
+        (tester) async {
+          await tester.runAsync(() async {
+            // arrange
+            PlatformInfo.isTestingForWeb = true;
+            InAppWebViewPlatform.instance = MockWebViewPlatform();
+
+            when(mockUploadController.uploadInlineViewState).thenReturn(
+              Rx(Right(UIState.idle)));
+            when(mockUploadController.listUploadAttachments).thenReturn(
+              RxList<UploadFileState>());
+            
+            Get.put(composerController!);
+            composerController?.richTextWebController = mockRichTextWebController;
+
+            composerController?.setTextEditorWeb(emailContent);
+            composerController?.subjectEmail.value = emailSubject;
+            composerController?.listToEmailAddress = [toRecipient];
+            composerController?.listCcEmailAddress = [ccRecipient];
+            composerController?.listBccEmailAddress = [bccRecipient];
+            composerController?.listReplyToEmailAddress = [replyToRecipient];
+            when(mockUploadController.attachmentsUploaded).thenReturn([attachment]);
+            when(mockComposerRepository.removeCollapsedExpandedSignatureEffect(
+              emailContent: anyNamed('emailContent'),
+            )).thenAnswer((_) async => emailContent);
+
+            final selectedIdentity = Identity(id: IdentityId(Id('alice')));
+            composerController?.identitySelected.value = selectedIdentity;
+            composerController?.composerArguments.value = ComposerArguments();
+            when(
+              mockCreateNewAndSaveEmailToDraftsInteractor.execute(
+                createEmailRequest: anyNamed('createEmailRequest'),
+                cancelToken: anyNamed('cancelToken')))
+              .thenAnswer((_) => Stream.value(
+                Right(SaveEmailAsDraftsSuccess(EmailId(Id('123')), null))));
+
+            final savedEmailDraft = SavedComposingEmail(
+              content: emailContent,
+              subject: emailSubject,
+              toRecipients: {toRecipient},
+              ccRecipients: {ccRecipient},
+              bccRecipients: {bccRecipient},
+              replyToRecipients: {replyToRecipient},
+              identity: selectedIdentity,
+              attachments: [attachment],
+              hasReadReceipt: false,
+              isMarkAsImportant: false,
+            );
+
+            await tester.pumpWidget(WidgetFixtures.makeTestableWidget(
+              child: const Stack(children: [ComposerView()])));
+            await tester.pump();
+            
+            // act
+            final saveAsDraftButton = find.ancestor(
+              of: find.byType(InkWell),
+              matching: find.byWidgetPredicate(
+                (widget) => widget is TMailButtonWidget
+                  && widget.icon == ImagePaths().icSaveToDraft));
+            await tester.tap(saveAsDraftButton);
+            await tester.pump();
+            await untilCalled(
+              mockCreateNewAndSaveEmailToDraftsInteractor.execute(
+                createEmailRequest: anyNamed('createEmailRequest'),
+                cancelToken: anyNamed('cancelToken')));
+            
+            // assert
+            expect(
+              composerController?.savedEmailDraftHash,
+              equals(savedEmailDraft.asString().hashCode),
+            );
+
+            // tear down
+            PlatformInfo.isTestingForWeb = false;
+          });
+        });
+
+        testWidgets(
+          'Should not offer to close the composer\n'
+          'When save as draft fails',
+        (tester) async {
+          await tester.runAsync(() async {
+            PlatformInfo.isTestingForWeb = true;
+            InAppWebViewPlatform.instance = MockWebViewPlatform();
+
+            when(mockUploadController.uploadInlineViewState).thenReturn(
+              Rx(Right(UIState.idle)));
+            when(mockUploadController.listUploadAttachments).thenReturn(
+              RxList<UploadFileState>());
+
+            Get.put(composerController!);
+            composerController?.richTextWebController = mockRichTextWebController;
+
+            composerController?.setTextEditorWeb(emailContent);
+            composerController?.composerArguments.value = ComposerArguments();
+            when(mockUploadController.attachmentsUploaded).thenReturn([attachment]);
+            when(mockComposerRepository.removeCollapsedExpandedSignatureEffect(
+              emailContent: anyNamed('emailContent'),
+            )).thenAnswer((_) async => emailContent);
+            when(
+              mockCreateNewAndSaveEmailToDraftsInteractor.execute(
+                createEmailRequest: anyNamed('createEmailRequest'),
+                cancelToken: anyNamed('cancelToken')))
+              .thenAnswer((_) => Stream.value(
+                Left(SaveEmailAsDraftsFailure(Exception()))));
+
+            await tester.pumpWidget(WidgetFixtures.makeTestableWidget(
+              child: const Stack(children: [ComposerView()])));
+            await tester.pump();
+
+            final saveAsDraftButton = find.ancestor(
+              of: find.byType(InkWell),
+              matching: find.byWidgetPredicate(
+                (widget) => widget is TMailButtonWidget
+                  && widget.icon == ImagePaths().icSaveToDraft));
+            await tester.tap(saveAsDraftButton);
+            await tester.pump();
+            await untilCalled(
+              mockCreateNewAndSaveEmailToDraftsInteractor.execute(
+                createEmailRequest: anyNamed('createEmailRequest'),
+                cancelToken: anyNamed('cancelToken')));
+            await tester.pumpAndSettle();
+
+            final appLocalizations = AppLocalizations.of(
+              tester.element(find.byType(ComposerView)));
+            expect(find.text(appLocalizations.closeAnyway), findsNothing);
+            expect(find.text(appLocalizations.edit), findsOneWidget);
+
+            PlatformInfo.isTestingForWeb = false;
+          });
+        });
+
+        final overQuotaPremiumCases = [
+          (
+            description: 'Should hide increase space on web when paywall is unavailable',
+            paywallTemplate: null,
+            shouldOfferIncreaseSpace: false,
+          ),
+          (
+            description: 'Should offer increase space on web when paywall is available',
+            paywallTemplate: 'https://domain.tld/premium',
+            shouldOfferIncreaseSpace: true,
+          ),
+        ];
+
+        for (final testCase in overQuotaPremiumCases) {
+          testWidgets(testCase.description, (tester) async {
+            await tester.runAsync(() async {
+              final dependencies = (
+                controller: composerController!,
+                richTextWebController: mockRichTextWebController,
+                uploadController: mockUploadController,
+                composerRepository: mockComposerRepository,
+                saveDraftInteractor:
+                    mockCreateNewAndSaveEmailToDraftsInteractor,
+                emailContent: emailContent,
+                attachment: attachment,
+              );
+              final paywallLauncher = _arrangeOverQuotaDraftScenario(
+                dependencies,
+              );
+              final appLocalizations = await _pumpOverQuotaDraftFailure(
+                tester,
+                dependencies,
+                testCase,
+                paywallLauncher,
+              );
+              await _verifyOverQuotaPremiumAction(
+                tester,
+                testCase,
+                appLocalizations,
+                paywallLauncher,
+              );
+            });
+          });
+        }
+
+        testWidgets(
+          'Should still offer to close the composer\n'
+          'When save as draft fails after user closes the composer',
+        (tester) async {
+          await tester.runAsync(() async {
+            PlatformInfo.isTestingForWeb = true;
+            InAppWebViewPlatform.instance = MockWebViewPlatform();
+
+            when(mockUploadController.uploadInlineViewState).thenReturn(
+              Rx(Right(UIState.idle)));
+            when(mockUploadController.listUploadAttachments).thenReturn(
+              RxList<UploadFileState>());
+
+            Get.put(composerController!);
+            composerController?.richTextWebController = mockRichTextWebController;
+
+            composerController?.setTextEditorWeb(emailContent);
+            composerController?.composerArguments.value = ComposerArguments();
+            when(mockUploadController.attachmentsUploaded).thenReturn([attachment]);
+            when(mockComposerRepository.removeCollapsedExpandedSignatureEffect(
+              emailContent: anyNamed('emailContent'),
+            )).thenAnswer((_) async => emailContent);
+            when(
+              mockCreateNewAndSaveEmailToDraftsInteractor.execute(
+                createEmailRequest: anyNamed('createEmailRequest'),
+                cancelToken: anyNamed('cancelToken')))
+              .thenAnswer((_) => Stream.value(
+                Left(SaveEmailAsDraftsFailure(Exception()))));
+
+            await tester.pumpWidget(WidgetFixtures.makeTestableWidget(
+              child: const Stack(children: [ComposerView()])));
+            await tester.pump();
+            composerController?.handleInitHtmlEditorWeb(emailContent);
+
+            await tester.tap(find.byKey(const Key(UiKeys.closeComposerButton)));
+            await tester.pumpAndSettle();
+
+            final appLocalizations = AppLocalizations.of(
+              tester.element(find.byType(ComposerView)));
+            await tester.tap(find.text(appLocalizations.save));
+            await tester.pump();
+            await untilCalled(
+              mockCreateNewAndSaveEmailToDraftsInteractor.execute(
+                createEmailRequest: anyNamed('createEmailRequest'),
+                cancelToken: anyNamed('cancelToken')));
+            await tester.pumpAndSettle();
+
+            expect(find.text(appLocalizations.closeAnyway), findsOneWidget);
+            expect(find.text(appLocalizations.edit), findsOneWidget);
+            expect(find.byType(ComposerView), findsOneWidget);
+
+            PlatformInfo.isTestingForWeb = false;
+          });
+        });
+
+        testWidgets(
+          'Should update _savedEmailDraftHash\n'
+          'When user click save draft button\n'
+          'And UpdateEmailDraftsSuccess is returned',
+        (tester) async {
+          await tester.runAsync(() async {
+            // arrange
+            PlatformInfo.isTestingForWeb = true;
+            InAppWebViewPlatform.instance = MockWebViewPlatform();
+
+            when(mockUploadController.uploadInlineViewState).thenReturn(
+              Rx(Right(UIState.idle)));
+            when(mockUploadController.listUploadAttachments).thenReturn(
+              RxList<UploadFileState>());
+            
+            Get.put(composerController!);
+            composerController?.richTextWebController = mockRichTextWebController;
+
+            composerController?.onChangeTextEditorWeb(emailContent);
+            composerController?.subjectEmail.value = emailSubject;
+            composerController?.listToEmailAddress = [toRecipient];
+            composerController?.listCcEmailAddress = [ccRecipient];
+            composerController?.listBccEmailAddress = [bccRecipient];
+            composerController?.listReplyToEmailAddress = [replyToRecipient];
+            when(mockUploadController.attachmentsUploaded).thenReturn([attachment]);
+            when(mockComposerRepository.removeCollapsedExpandedSignatureEffect(
+              emailContent: anyNamed('emailContent'),
+            )).thenAnswer((_) async => emailContent);
+
+            final selectedIdentity = Identity(id: IdentityId(Id('alice')));
+            composerController?.identitySelected.value = selectedIdentity;
+            composerController?.composerArguments.value = ComposerArguments();
+            when(
+              mockCreateNewAndSaveEmailToDraftsInteractor.execute(
+                createEmailRequest: anyNamed('createEmailRequest'),
+                cancelToken: anyNamed('cancelToken')))
+              .thenAnswer((_) => Stream.value(
+                Right(UpdateEmailDraftsSuccess(emailId: EmailId(Id('123')), attachments: [], htmlBodyAttachments: []))));
+
+            final savedEmailDraft = SavedComposingEmail(
+              content: emailContent,
+              subject: emailSubject,
+              toRecipients: {toRecipient},
+              ccRecipients: {ccRecipient},
+              bccRecipients: {bccRecipient},
+              replyToRecipients: {replyToRecipient},
+              identity: selectedIdentity,
+              attachments: [attachment],
+              hasReadReceipt: false,
+              isMarkAsImportant: false,
+            );
+
+            await tester.pumpWidget(WidgetFixtures.makeTestableWidget(
+              child: const Stack(children: [ComposerView()])));
+            await tester.pump();
+            
+            // act
+            final saveAsDraftButton = find.ancestor(
+              of: find.byType(InkWell),
+              matching: find.byWidgetPredicate(
+                (widget) => widget is TMailButtonWidget
+                  && widget.icon == ImagePaths().icSaveToDraft));
+            await tester.tap(saveAsDraftButton);
+            await tester.pump();
+            await untilCalled(
+              mockCreateNewAndSaveEmailToDraftsInteractor.execute(
+                createEmailRequest: anyNamed('createEmailRequest'),
+                cancelToken: anyNamed('cancelToken')));
+            
+            // assert
+            expect(
+              composerController?.savedEmailDraftHash,
+              equals(savedEmailDraft.asString().hashCode),
+            );
+
+            // tear down
+            PlatformInfo.isTestingForWeb = false;
+          });
+        });
+      });
+
+      group('email action type is EmailActionType.editDraft:', () {
+        test(
+          'Should update _savedEmailDraftHash\n'
+          'When screenDisplayMode is normal',
+        () async {
+          // arrange
+          final composerArguments = ComposerArguments(
+            emailActionType: EmailActionType.editDraft,
+            displayMode: ScreenDisplayMode.normal,
+            identities: [identity],
+            selectedIdentityId: identity.id,
+          );
+          composerController?.composerArguments.value = composerArguments;
+          composerController?.richTextMobileTabletController = mockRichTextMobileTabletController;
+          composerController?.subjectEmail.value = emailSubject;
+          composerController?.listToEmailAddress = [toRecipient];
+          composerController?.listCcEmailAddress = [ccRecipient];
+          composerController?.listBccEmailAddress = [bccRecipient];
+          composerController?.listReplyToEmailAddress = [replyToRecipient];
+          composerController?.hasRequestReadReceipt.value = alwaysReadReceiptEnabled;
+          composerController?.isMarkAsImportant.value = isMarkAsImportant;
+          composerController?.screenDisplayMode.value = composerArguments.displayMode;
+          composerController?.currentEmailActionType = composerArguments.emailActionType;
+          composerController?.listFromIdentities.value = composerArguments.identities!;
+          composerController?.identitySelected.value = null;
+
+          when(mockRichTextMobileTabletController.htmlEditorApi).thenReturn(mockHtmlEditorApi);
+          when(mockHtmlEditorApi.getText()).thenAnswer((_) async => emailContent);
+          when(mockUploadController.attachmentsUploaded).thenReturn([attachment]);
+          when(mockComposerRepository.removeCollapsedExpandedSignatureEffect(
+            emailContent: anyNamed('emailContent'),
+          )).thenAnswer((_) async => emailContent);
+
+          final savedEmailDraft = SavedComposingEmail(
+            content: emailContent,
+            subject: emailSubject,
+            toRecipients: {toRecipient},
+            ccRecipients: {ccRecipient},
+            bccRecipients: {bccRecipient},
+            replyToRecipients: {replyToRecipient},
+            identity: identity,
+            attachments: [attachment],
+            hasReadReceipt: alwaysReadReceiptEnabled,
+            isMarkAsImportant: isMarkAsImportant,
+          );
+
+          // act
+          composerController?.setupSelectedIdentity();
+
+          await untilCalled(mockHtmlEditorApi.getText());
+          await untilCalled(
+              mockComposerRepository.removeCollapsedExpandedSignatureEffect(
+                  emailContent: anyNamed('emailContent')));
+
+          // assert
+          expect(
+            composerController?.savedEmailDraftHash,
+            equals(savedEmailDraft.asString().hashCode),
+          );
+        });
+
+        test(
+          'Should update _savedEmailDraftHash\n'
+          'When screenDisplayMode is minimize',
+        () async {
+          // arrange
+          final composerArguments = ComposerArguments(
+            emailActionType: EmailActionType.editDraft,
+            displayMode: ScreenDisplayMode.minimize,
+            identities: [identity],
+            selectedIdentityId: identity.id,
+          );
+          composerController?.composerArguments.value = composerArguments;
+          composerController?.richTextMobileTabletController = mockRichTextMobileTabletController;
+          composerController?.subjectEmail.value = emailSubject;
+          composerController?.listToEmailAddress = [toRecipient];
+          composerController?.listCcEmailAddress = [ccRecipient];
+          composerController?.listBccEmailAddress = [bccRecipient];
+          composerController?.listReplyToEmailAddress = [replyToRecipient];
+          composerController?.hasRequestReadReceipt.value = alwaysReadReceiptEnabled;
+          composerController?.isMarkAsImportant.value = isMarkAsImportant;
+          composerController?.screenDisplayMode.value = composerArguments.displayMode;
+          composerController?.currentEmailActionType = composerArguments.emailActionType;
+          composerController?.listFromIdentities.value = composerArguments.identities!;
+          composerController?.identitySelected.value = null;
+
+          when(mockRichTextMobileTabletController.htmlEditorApi).thenReturn(mockHtmlEditorApi);
+          when(mockHtmlEditorApi.getText()).thenAnswer((_) async => emailContent);
+          when(mockUploadController.attachmentsUploaded).thenReturn([attachment]);
+          when(mockComposerRepository.removeCollapsedExpandedSignatureEffect(
+            emailContent: anyNamed('emailContent'),
+          )).thenAnswer((_) async => emailContent);
+
+          final savedEmailDraft = SavedComposingEmail(
+            content: emailContent,
+            subject: emailSubject,
+            toRecipients: {toRecipient},
+            ccRecipients: {ccRecipient},
+            bccRecipients: {bccRecipient},
+            replyToRecipients: {replyToRecipient},
+            identity: identity,
+            attachments: [attachment],
+            hasReadReceipt: alwaysReadReceiptEnabled,
+            isMarkAsImportant: isMarkAsImportant,
+          );
+
+          // act
+          composerController?.setupSelectedIdentityWithoutApplySignature();
+
+          await untilCalled(mockHtmlEditorApi.getText());
+          await untilCalled(
+              mockComposerRepository.removeCollapsedExpandedSignatureEffect(
+                  emailContent: anyNamed('emailContent')));
+
+          // assert
+          expect(
+            composerController?.savedEmailDraftHash,
+            equals(savedEmailDraft.asString().hashCode),
+          );
+        });
+      });
+
+      for (final actionType in [
+        EmailActionType.reply,
+        EmailActionType.replyAll,
+        EmailActionType.replyToList,
+        EmailActionType.forward,
+        EmailActionType.editAsNewEmail,
+      ]) {
+        group('email action type is $actionType:', () {
+          test(
+            'Should update _savedEmailDraftHash\n'
+            'And not mark email as changed\n'
+            'When composer setup completes without user modification',
+          () async {
+            // arrange
+            final composerArguments = ComposerArguments(
+              emailActionType: actionType,
+              displayMode: ScreenDisplayMode.minimize,
+              identities: [identity],
+              selectedIdentityId: identity.id,
+            );
+            composerController?.composerArguments.value = composerArguments;
+            composerController?.richTextMobileTabletController = mockRichTextMobileTabletController;
+            composerController?.subjectEmail.value = emailSubject;
+            composerController?.listToEmailAddress = [toRecipient];
+            composerController?.listCcEmailAddress = [ccRecipient];
+            composerController?.listBccEmailAddress = [bccRecipient];
+            composerController?.listReplyToEmailAddress = [replyToRecipient];
+            composerController?.hasRequestReadReceipt.value = alwaysReadReceiptEnabled;
+            composerController?.isMarkAsImportant.value = isMarkAsImportant;
+            composerController?.screenDisplayMode.value = composerArguments.displayMode;
+            composerController?.currentEmailActionType = composerArguments.emailActionType;
+            composerController?.listFromIdentities.value = composerArguments.identities!;
+
+            when(mockRichTextMobileTabletController.htmlEditorApi).thenReturn(mockHtmlEditorApi);
+            when(mockHtmlEditorApi.getText()).thenAnswer((_) async => emailContent);
+            when(mockUploadController.attachmentsUploaded).thenReturn([attachment]);
+            when(mockComposerRepository.removeCollapsedExpandedSignatureEffect(
+              emailContent: anyNamed('emailContent'),
+            )).thenAnswer((_) async => emailContent);
+
+            final savedEmailDraft = SavedComposingEmail(
+              content: emailContent,
+              subject: emailSubject,
+              toRecipients: {toRecipient},
+              ccRecipients: {ccRecipient},
+              bccRecipients: {bccRecipient},
+              replyToRecipients: {replyToRecipient},
+              identity: identity,
+              attachments: [attachment],
+              hasReadReceipt: alwaysReadReceiptEnabled,
+              isMarkAsImportant: isMarkAsImportant,
+            );
+
+            // act
+            await composerController?.setupSelectedIdentityWithoutApplySignature();
+            await composerController?.initEmailDraftHash();
+
+            // assert
+            expect(
+              composerController?.savedEmailDraftHash,
+              equals(savedEmailDraft.asString().hashCode),
+            );
+            expect(composerController?.isEmailChanged.value, isFalse);
+          });
+        });
+      }
+
+      test(
+        'Should update _savedEmailDraftHash on web\n'
+        'When email action type is editAsNewEmail\n'
+        'And identity is already selected from the email header',
+      () async {
+        // arrange
+        PlatformInfo.isTestingForWeb = true;
+        addTearDown(() => PlatformInfo.isTestingForWeb = false);
+
+        composerController?.composerArguments.value = ComposerArguments(
+          emailActionType: EmailActionType.editAsNewEmail,
+          identities: [identity],
+        );
+        composerController?.currentEmailActionType = EmailActionType.editAsNewEmail;
+        composerController?.identitySelected.value = identity;
+        composerController?.setTextEditorWeb(emailContent);
+        composerController?.subjectEmail.value = emailSubject;
+
+        when(mockUploadController.attachmentsUploaded).thenReturn([attachment]);
+        when(mockComposerRepository.removeCollapsedExpandedSignatureEffect(
+          emailContent: anyNamed('emailContent'),
+        )).thenAnswer((_) async => emailContent);
+
+        final savedEmailDraft = SavedComposingEmail(
+          content: emailContent,
+          subject: emailSubject,
+          toRecipients: {},
+          ccRecipients: {},
+          bccRecipients: {},
+          replyToRecipients: {},
+          identity: identity,
+          attachments: [attachment],
+          hasReadReceipt: false,
+          isMarkAsImportant: false,
+        );
+
+        // act
+        await composerController?.setupSelectedIdentity();
+        await untilCalled(mockComposerRepository.removeCollapsedExpandedSignatureEffect(
+          emailContent: anyNamed('emailContent'),
+        ));
+        await Future.delayed(Duration.zero);
+
+        // assert
+        expect(
+          composerController?.savedEmailDraftHash,
+          equals(savedEmailDraft.asString().hashCode),
+        );
+        expect(composerController?.isEmailChanged.value, isFalse);
+      });
+
+      test(
+        'Should update _savedEmailDraftHash on web\n'
+        'When email action type is editDraft\n'
+        'And identity is already selected from the draft header',
+      () async {
+        // arrange
+        PlatformInfo.isTestingForWeb = true;
+        addTearDown(() => PlatformInfo.isTestingForWeb = false);
+
+        composerController?.composerArguments.value = ComposerArguments(
+          emailActionType: EmailActionType.editDraft,
+          identities: [identity],
+        );
+        composerController?.currentEmailActionType = EmailActionType.editDraft;
+        composerController?.identitySelected.value = identity;
+        composerController?.setTextEditorWeb(emailContent);
+        composerController?.subjectEmail.value = emailSubject;
+
+        when(mockUploadController.attachmentsUploaded).thenReturn([attachment]);
+        when(mockComposerRepository.removeCollapsedExpandedSignatureEffect(
+          emailContent: anyNamed('emailContent'),
+        )).thenAnswer((_) async => emailContent);
+
+        final savedEmailDraft = SavedComposingEmail(
+          content: emailContent,
+          subject: emailSubject,
+          toRecipients: {},
+          ccRecipients: {},
+          bccRecipients: {},
+          replyToRecipients: {},
+          identity: identity,
+          attachments: [attachment],
+          hasReadReceipt: false,
+          isMarkAsImportant: false,
+        );
+
+        // act
+        await composerController?.setupSelectedIdentity();
+        await Future.delayed(const Duration(milliseconds: 100));
+
+        // assert
+        expect(
+          composerController?.savedEmailDraftHash,
+          equals(savedEmailDraft.asString().hashCode),
+        );
+        expect(composerController?.isEmailChanged.value, isFalse);
+      });
+
+      for (final actionType in [
+        EmailActionType.compose,
+        EmailActionType.reply,
+        EmailActionType.replyAll,
+        EmailActionType.replyToList,
+        EmailActionType.forward,
+        EmailActionType.editAsNewEmail,
+      ]) {
+        test(
+          'Should resynchronize _savedEmailDraftHash on web\n'
+          'When email action type is $actionType\n'
+          'And the signature is inserted after the initial hash',
+        () async {
+          // arrange
+          PlatformInfo.isTestingForWeb = true;
+          addTearDown(() => PlatformInfo.isTestingForWeb = false);
+
+          const contentWithSignature = '$emailContent'
+              '<div class="tmail-signature" style="clear: both; display: block;">signature</div>';
+
+          composerController?.composerArguments.value = ComposerArguments(
+            emailActionType: actionType,
+            identities: [identity],
+          );
+          composerController?.currentEmailActionType = actionType;
+          composerController?.identitySelected.value = identity;
+          composerController?.setTextEditorWeb(emailContent);
+          composerController?.subjectEmail.value = emailSubject;
+
+          when(mockUploadController.attachmentsUploaded).thenReturn([attachment]);
+          when(mockComposerRepository.removeCollapsedExpandedSignatureEffect(
+            emailContent: anyNamed('emailContent'),
+          )).thenAnswer((invocation) async =>
+              invocation.namedArguments[#emailContent] as String);
+
+          await composerController?.initEmailDraftHash();
+
+          final savedEmailDraft = SavedComposingEmail(
+            content: contentWithSignature,
+            subject: emailSubject,
+            toRecipients: {},
+            ccRecipients: {},
+            bccRecipients: {},
+            replyToRecipients: {},
+            identity: identity,
+            attachments: [attachment],
+            hasReadReceipt: false,
+            isMarkAsImportant: false,
+          );
+
+          // act
+          composerController?.onChangeTextEditorWeb(contentWithSignature);
+          await Future.delayed(Duration.zero);
+
+          // assert
+          expect(
+            composerController?.savedEmailDraftHash,
+            equals(savedEmailDraft.asString().hashCode),
+          );
+          expect(composerController?.isEmailChanged.value, isFalse);
+        });
+      }
+
+      test(
+        'Should not resynchronize _savedEmailDraftHash on web\n'
+        'When the only signature is nested in quoted content',
+      () async {
+        // arrange
+        PlatformInfo.isTestingForWeb = true;
+        addTearDown(() => PlatformInfo.isTestingForWeb = false);
+
+        const contentWithQuotedSignature = '$emailContent'
+            '<blockquote><div class="tmail-signature">quoted signature</div></blockquote>';
+
+        composerController?.composerArguments.value = ComposerArguments(
+          emailActionType: EmailActionType.reply,
+          identities: [identity],
+        );
+        composerController?.currentEmailActionType = EmailActionType.reply;
+        composerController?.identitySelected.value = identity;
+        composerController?.setTextEditorWeb(emailContent);
+        composerController?.subjectEmail.value = emailSubject;
+
+        when(mockUploadController.attachmentsUploaded).thenReturn([attachment]);
+        when(mockComposerRepository.removeCollapsedExpandedSignatureEffect(
+          emailContent: anyNamed('emailContent'),
+        )).thenAnswer((invocation) async =>
+            invocation.namedArguments[#emailContent] as String);
+
+        await composerController?.initEmailDraftHash();
+        final initialDraftHash = composerController?.savedEmailDraftHash;
+
+        // act
+        composerController?.onChangeTextEditorWeb(contentWithQuotedSignature);
+        await Future.delayed(Duration.zero);
+
+        // assert
+        expect(composerController?.savedEmailDraftHash, equals(initialDraftHash));
+        expect(composerController?.synchronizeInitDraftHash, isFalse);
+      });
+
+      test(
+        'Should not restore the signature\n'
+        'When the loaded content already contains a top-level signature',
+      () async {
+        // arrange
+        const contentWithExpandedSignature = '$emailContent'
+            '<div class="tmail-signature">signature</div>';
+
+        // act
+        await composerController?.restoreCollapsibleSignatureButton(
+          contentWithExpandedSignature,
+        );
+
+        // assert
+        expect(composerController?.restoringSignatureButton, isFalse);
+        expect(composerController?.synchronizeInitDraftHash, isFalse);
+      });
+
+      test(
+        'Should clear restoringSignatureButton\n'
+        'When the restored nested signature is not inserted',
+      () async {
+        // arrange
+        const contentWithQuotedSignature = '$emailContent'
+            '<blockquote><div class="tmail-signature">quoted signature</div></blockquote>';
+        when(mockTransformHtmlEmailContentInteractor.execute(any, any))
+            .thenAnswer((_) => Stream.value(
+                Left(TransformHtmlEmailContentFailure(Exception()))));
+
+        // act
+        await composerController?.restoreCollapsibleSignatureButton(
+          contentWithQuotedSignature,
+        );
+
+        // assert
+        expect(composerController?.restoringSignatureButton, isFalse);
+      });
+    });
+
+    group('selectIdentity signature removal test:', () {
+      final formerIdentity = Identity(id: IdentityId(Id('former')), name: 'Former');
+      final nextIdentity = Identity(id: IdentityId(Id('next')), name: 'Next');
+
+      setUp(() {
+        PlatformInfo.isTestingForWeb = true;
+        addTearDown(() => PlatformInfo.isTestingForWeb = false);
+        composerController?.richTextWebController = mockRichTextWebController;
+        reset(mockRichTextWebController.editorController);
+        reset(mockHtmlEditorApi);
+      });
+
+      test(
+        'Should remove every signature through the tmail script\n'
+        'When switching from a former identity',
+      () async {
+        composerController?.identitySelected.value = formerIdentity;
+
+        await composerController?.selectIdentity(nextIdentity);
+
+        verify(mockRichTextWebController.editorController
+            .evaluateJavascriptWeb(HtmlUtils.removeAllSignatures.name)).called(1);
+        verifyNever(mockRichTextWebController.editorController.removeSignature());
+        verifyNever(mockRichTextWebController.editorController.getText());
+      });
+
+      test(
+        'Should not remove any signature\n'
+        'When there is no former identity',
+      () async {
+        composerController?.identitySelected.value = null;
+
+        await composerController?.selectIdentity(nextIdentity);
+
+        verifyNever(mockRichTextWebController.editorController
+            .evaluateJavascriptWeb(HtmlUtils.removeAllSignatures.name));
+      });
+
+      test(
+        'Should remove every signature through the tmail script on mobile\n'
+        'When switching from a former identity',
+      () async {
+        PlatformInfo.isTestingForWeb = false;
+        final mockWebViewController = MockInAppWebViewController();
+        composerController?.richTextMobileTabletController = mockRichTextMobileTabletController;
+        when(mockRichTextMobileTabletController.htmlEditorApi).thenReturn(mockHtmlEditorApi);
+        when(mockHtmlEditorApi.webViewController).thenReturn(mockWebViewController);
+        composerController?.identitySelected.value = formerIdentity;
+
+        await composerController?.selectIdentity(nextIdentity);
+
+        verify(mockWebViewController.evaluateJavascript(
+          source: HtmlUtils.removeAllSignatures.script,
+        )).called(1);
+        verifyNever(mockHtmlEditorApi.removeSignature());
+      });
+    });
+
+    group('applySignature test:', () {
+      const rawSignature = '<p style="line-height:0.1;">Alice</p>';
+
+      void useMobileEditor() {
+        composerController?.richTextMobileTabletController =
+            mockRichTextMobileTabletController;
+        when(mockRichTextMobileTabletController.htmlEditorApi)
+            .thenReturn(mockHtmlEditorApi);
+      }
+
+      void verifyNoMobileSignatureInserted() => verifyNever(mockHtmlEditorApi
+          .insertSignature(any, allowCollapsed: anyNamed('allowCollapsed')));
+
+      test(
+        'Should insert the normalized signature into the editor\n'
+        'When TransformHtmlEmailContentInteractor succeeds',
+      () async {
+        const transformedDocument =
+            '<html><head></head><body><p>Alice</p></body></html>';
+        const normalizedSignature = '<p>Alice</p>';
+        useMobileEditor();
+        when(mockTransformHtmlEmailContentInteractor.execute(any, any))
+            .thenAnswer((_) => Stream.value(
+                Right(TransformHtmlEmailContentSuccess(transformedDocument))));
+
+        await composerController?.applySignature(rawSignature);
+
+        final captured = verify(mockTransformHtmlEmailContentInteractor
+                .execute(rawSignature, captureAny))
+            .captured;
+        final configuration = captured.single as TransformConfiguration;
+        expect(
+          configuration.domTransformers.single,
+          isA<NormalizeLineHeightInStyleTransformer>(),
+        );
+        verify(mockHtmlEditorApi.insertSignature(
+          normalizedSignature,
+          allowCollapsed: false,
+        )).called(1);
+      });
+
+      test(
+        'Should keep the signature stylesheet when inserting into the editor\n'
+        'When the transformed document carries a <style> block in <head>',
+      () async {
+        // A signature whose first node is a <style> block parses with that
+        // block hoisted into <head> — this is the exact document the
+        // forComposerSignature() pipeline returns for such a signature.
+        const transformedDocument =
+            '<html><head><style>.sig{color:#093}</style></head>'
+            '<body><p class="sig">Alice</p></body></html>';
+        const normalizedSignature =
+            '<style>.sig{color:#093}</style><p class="sig">Alice</p>';
+        useMobileEditor();
+        when(mockTransformHtmlEmailContentInteractor.execute(any, any))
+            .thenAnswer((_) => Stream.value(
+                Right(TransformHtmlEmailContentSuccess(transformedDocument))));
+
+        await composerController?.applySignature(rawSignature);
+
+        verify(mockHtmlEditorApi.insertSignature(
+          normalizedSignature,
+          allowCollapsed: false,
+        )).called(1);
+      });
+
+      test(
+        'Should insert the normalized signature fragment into the web editor\n'
+        'When TransformHtmlEmailContentInteractor succeeds',
+      () async {
+        const transformedDocument =
+            '<html><head></head><body><p>Alice</p></body></html>';
+        const normalizedSignature = '<p>Alice</p>';
+        PlatformInfo.isTestingForWeb = true;
+        addTearDown(() => PlatformInfo.isTestingForWeb = false);
+        composerController?.richTextWebController = mockRichTextWebController;
+        when(mockTransformHtmlEmailContentInteractor.execute(any, any))
+            .thenAnswer((_) => Stream.value(
+                Right(TransformHtmlEmailContentSuccess(transformedDocument))));
+
+        await composerController?.applySignature(rawSignature);
+
+        verify(mockRichTextWebController.editorController.insertSignature(
+          normalizedSignature,
+          allowCollapsed: false,
+        )).called(1);
+      });
+
+      test(
+        'Should not insert the signature into the editor\n'
+        'When TransformHtmlEmailContentInteractor fails',
+      () async {
+        useMobileEditor();
+        when(mockTransformHtmlEmailContentInteractor.execute(any, any))
+            .thenAnswer((_) => Stream.value(
+                Left(TransformHtmlEmailContentFailure(Exception()))));
+
+        await composerController?.applySignature(rawSignature);
+
+        verifyNoMobileSignatureInserted();
+      });
+
+      test(
+        'Should not insert the signature into the editor\n'
+        'When TransformHtmlEmailContentInteractor throws a stream error',
+      () async {
+        useMobileEditor();
+        when(mockTransformHtmlEmailContentInteractor.execute(any, any))
+            .thenAnswer((_) => Stream.error(Exception('transform crashed')));
+
+        await composerController?.applySignature(rawSignature);
+
+        verifyNoMobileSignatureInserted();
+      });
+
+      test(
+        'Should not insert the signature into the editor\n'
+        'When TransformHtmlEmailContentInteractor returns an empty stream',
+      () async {
+        useMobileEditor();
+        when(mockTransformHtmlEmailContentInteractor.execute(any, any))
+            .thenAnswer((_) => const Stream.empty());
+
+        await composerController?.applySignature(rawSignature);
+
+        verifyNoMobileSignatureInserted();
+      });
+
+      test(
+        'Should not insert the signature into the editor\n'
+        'When the sanitized signature is blank (only active content)',
+      () async {
+        useMobileEditor();
+        when(mockTransformHtmlEmailContentInteractor.execute(any, any))
+            .thenAnswer((_) => Stream.value(
+                Right(TransformHtmlEmailContentSuccess('   '))));
+
+        await composerController?.applySignature(rawSignature);
+
+        verifyNoMobileSignatureInserted();
+      });
+
+      test(
+        'Should not insert the signature into the editor\n'
+        'When the last emitted state is not TransformHtmlEmailContentSuccess',
+      () async {
+        useMobileEditor();
+        when(mockTransformHtmlEmailContentInteractor.execute(any, any))
+            .thenAnswer((_) => Stream.value(
+                Right(TransformHtmlEmailContentLoading())));
+
+        await composerController?.applySignature(rawSignature);
+
+        verifyNoMobileSignatureInserted();
+      });
+
+      test(
+        'Should not insert the signature into the web editor\n'
+        'When the sanitized signature is blank (only active content)',
+      () async {
+        PlatformInfo.isTestingForWeb = true;
+        addTearDown(() => PlatformInfo.isTestingForWeb = false);
+        composerController?.richTextWebController = mockRichTextWebController;
+        when(mockTransformHtmlEmailContentInteractor.execute(any, any))
+            .thenAnswer((_) => Stream.value(Right(TransformHtmlEmailContentSuccess(
+                '<html><head></head><body></body></html>'))));
+
+        await composerController?.applySignature(
+          '<iframe src="javascript:alert(1)"></iframe>',
+        );
+
+        final editor =
+            mockRichTextWebController.editorController as MockHtmlEditorController;
+        verifyNever(editor.insertSignature(
+          any,
+          allowCollapsed: anyNamed('allowCollapsed'),
+        ));
+      });
+
+      test(
+        'Should log an error forced to the web console\n'
+        'When no signature is inserted because sanitizing left it blank',
+      () async {
+        final logHandler = CapturingLogHandler();
+        AppLoggerRegistry.instance.registerHandler(logHandler);
+        addTearDown(AppLoggerRegistry.instance.resetForTesting);
+        useMobileEditor();
+        when(mockTransformHtmlEmailContentInteractor.execute(any, any))
+            .thenAnswer((_) => Stream.value(
+                Right(TransformHtmlEmailContentSuccess('   '))));
+
+        await composerController?.applySignature(rawSignature);
+
+        verifyNoMobileSignatureInserted();
+        expect(logHandler.errorRecords, isNotEmpty);
+        expect(logHandler.errorRecords.single.webConsoleEnabled, isTrue);
+      });
+    });
+
+    group('handleSendMessageResult test:', () {
+      Future<BuildContext> pumpContext(WidgetTester tester) async {
+        late BuildContext capturedContext;
+        await tester.pumpWidget(WidgetFixtures.makeTestableWidget(
+          child: Builder(builder: (context) {
+            capturedContext = context;
+            return const SizedBox.shrink();
+          }),
+        ));
+        await tester.pump();
+        return capturedContext;
+      }
+
+      testWidgets(
+        'Should mark and toast the rejected addresses\n'
+        'When sending fails with InvalidRecipientsException',
+      (tester) async {
+        final context = await pumpContext(tester);
+        composerController?.invalidRecipients.value = {'stale@linagora.com'};
+
+        await composerController?.handleSendMessageResult(
+          context: context,
+          resultState: SendEmailFailure(
+            exception: InvalidRecipientsException(
+              {},
+              {'Bad@Linagora.com'},
+              createdEmailId: EmailId(Id('email-1')),
+            ),
+          ),
+        );
+
+        expect(composerController?.invalidRecipients.value, {'bad@linagora.com'});
+        verify(mockAppToast.showToastErrorMessage(
+          any,
+          argThat(contains('Bad@Linagora.com')),
+        )).called(1);
+        verify(mockMailboxDashBoardController
+            .deleteEmailPermanentlyInBackground(EmailId(Id('email-1'))))
+            .called(1);
+      });
+
+      testWidgets(
+        'Should keep the composer open, delete the refused email and show the domain dialog\n'
+        'When the server refuses the submission with ForbiddenToSendException',
+      (tester) async {
+        final context = await pumpContext(tester);
+        composerController?.invalidRecipients.value = {'stale@linagora.com'};
+
+        var handled = false;
+        composerController
+            ?.handleSendMessageResult(
+              context: context,
+              resultState: SendEmailFailure(
+                exception: ForbiddenToSendException(
+                  createdEmailId: EmailId(Id('email-1')),
+                ),
+              ),
+            )
+            .then((_) => handled = true);
+        await tester.pumpAndSettle();
+
+        expect(find.byType(DomainActivationPendingDialog), findsOneWidget);
+        expect(composerController?.invalidRecipients.value, isEmpty);
+        verify(mockMailboxDashBoardController
+            .deleteEmailPermanentlyInBackground(EmailId(Id('email-1'))))
+            .called(1);
+        verifyNever(mockAppToast.showToastErrorMessage(any, any));
+        // The generic failure dialog offers "Close anyway", which drops the email.
+        expect(find.text('Close anyway'), findsNothing);
+
+        await tester.tap(find.byKey(LinagoraDialog.primaryActionKey));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(DomainActivationPendingDialog), findsNothing);
+        expect(handled, isTrue);
+      });
+
+      testWidgets(
+        'Should show the domain dialog without deleting any email\n'
+        'When the pre-send check refuses with ForbiddenToSendException',
+      (tester) async {
+        final context = await pumpContext(tester);
+
+        composerController?.handleSendMessageResult(
+          context: context,
+          resultState: SendEmailFailure(exception: ForbiddenToSendException()),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.byType(DomainActivationPendingDialog), findsOneWidget);
+        verify(mockMailboxDashBoardController
+            .deleteEmailPermanentlyInBackground(null))
+            .called(1);
+
+        await tester.tap(find.byKey(LinagoraDialog.closeButtonKey));
+        await tester.pumpAndSettle();
+        expect(find.byType(DomainActivationPendingDialog), findsNothing);
+      });
+
+      testWidgets(
+        'Should clear the invalid marks\n'
+        'When sending fails with an exception other than InvalidRecipientsException',
+      (tester) async {
+        final context = await pumpContext(tester);
+        // Unmounted context skips the generic confirm dialog.
+        await tester.pumpWidget(const SizedBox.shrink());
+        composerController?.invalidRecipients.value = {'bad@linagora.com'};
+
+        await composerController?.handleSendMessageResult(
+          context: context,
+          resultState: SendEmailFailure(exception: SetMethodException({})),
+        );
+
+        expect(composerController?.invalidRecipients.value, isEmpty);
+      });
+    });
+
+    group('insertHtmlIntoEditor on mobile:', () {
+      const cardHtml = '<div class="file-card">a.zip</div>';
+
+      // The rich text mock is shared by the whole file: start and end each test clean.
+      setUp(() => reset(mockRichTextMobileTabletController));
+      tearDown(() => reset(mockRichTextMobileTabletController));
+
+      test(
+        'Should return false and insert nothing\n'
+        'When no mobile editor is attached',
+      () async {
+        composerController?.richTextMobileTabletController =
+            mockRichTextMobileTabletController;
+        when(mockRichTextMobileTabletController.htmlEditorApi).thenReturn(null);
+
+        final inserted = await composerController?.insertHtmlIntoEditor(cardHtml);
+
+        expect(inserted, isFalse);
+        verifyNever(mockRichTextMobileTabletController.restoreMobileEditorFocus());
+      });
+
+      testWidgets(
+        'Should restore the editor focus, insert the html once and return true\n'
+        'When a mobile editor is attached',
+      (tester) async {
+        composerController?.richTextMobileTabletController =
+            mockRichTextMobileTabletController;
+        when(mockRichTextMobileTabletController.htmlEditorApi)
+            .thenReturn(mockHtmlEditorApi);
+        final calls = <String>[];
+        when(mockRichTextMobileTabletController.restoreMobileEditorFocus())
+            .thenAnswer((_) async => calls.add('restoreFocus'));
+        when(mockHtmlEditorApi.insertHtml(any))
+            .thenAnswer((invocation) async => calls.add('insertHtml:${invocation.positionalArguments.single}'));
+
+        bool? inserted;
+        composerController!.insertHtmlIntoEditor(cardHtml).then((value) => inserted = value);
+        // The insert completes at the end of a frame scheduled after the mocks resolve.
+        for (var frame = 0; frame < 5 && inserted == null; frame++) {
+          await tester.pump();
+        }
+
+        expect(inserted, isTrue);
+        expect(calls, ['restoreFocus', 'insertHtml:$cardHtml']);
+      });
+    });
+
+    group('insertHtmlIntoEditor on web:', () {
+      const cardHtml = '<div class="file-card">a.zip</div>';
+
+      setUp(() {
+        PlatformInfo.isTestingForWeb = true;
+        // The web editor mock is shared by the whole file: start each test clean.
+        reset(mockRichTextWebController.editorController);
+      });
+      tearDown(() => PlatformInfo.isTestingForWeb = false);
+
+      test(
+        'Should return false\n'
+        'When no web editor is attached',
+      () async {
+        composerController?.richTextWebController = null;
+
+        final inserted = await composerController?.insertHtmlIntoEditor(cardHtml);
+
+        expect(inserted, isFalse);
+      });
+
+      testWidgets(
+        'Should insert the html once and return true\n'
+        'When a web editor is attached',
+      (tester) async {
+        composerController?.richTextWebController = mockRichTextWebController;
+
+        bool? inserted;
+        composerController!.insertHtmlIntoEditor(cardHtml).then((value) => inserted = value);
+        // The insert completes at the end of the next frame.
+        for (var frame = 0; frame < 5 && inserted == null; frame++) {
+          await tester.pump();
+        }
+
+        expect(inserted, isTrue);
+        verify(mockRichTextWebController.editorController.insertHtml(cardHtml)).called(1);
+      });
+    });
+
+    group('code view on web:', () {
+      setUp(() {
+        reset(mockRichTextWebController.editorController);
+        composerController?.richTextWebController = mockRichTextWebController;
+      });
+
+      tearDown(() {
+        mockRichTextWebController.isCodeViewBusyForTest = false;
+        mockRichTextWebController.isCodeViewOnForTest = false;
+      });
+
+      test(
+        'Should sanitize the body it hands out\n'
+        'When the editor changed it while code view is on',
+      () {
+        PlatformInfo.isTestingForWeb = true;
+        addTearDown(() => PlatformInfo.isTestingForWeb = false);
+        mockRichTextWebController.isCodeViewOnForTest = true;
+
+        composerController?.onChangeTextEditorWeb('<img src="x" onerror="alert(1)"><p>text</p>');
+
+        expect(composerController?.textEditorWeb, isNot(contains('onerror')));
+      });
+
+      test(
+        'Should not read and write back the editor HTML\n'
+        'When code view is on or being left',
+      () async {
+        mockRichTextWebController.isCodeViewBusyForTest = true;
+
+        composerController?.displayScreenTypeComposerAction(ScreenDisplayMode.fullScreen);
+        await Future<void>.delayed(Duration.zero);
+
+        verifyNever(mockRichTextWebController.editorController.getText());
+        expect(composerController?.screenDisplayMode.value, ScreenDisplayMode.fullScreen);
+      });
+
+      test(
+        'Should write the editor HTML back before switching\n'
+        'When code view is off',
+      () async {
+        when(mockRichTextWebController.editorController.getText())
+            .thenAnswer((_) async => '<p>body</p>');
+
+        composerController?.displayScreenTypeComposerAction(ScreenDisplayMode.fullScreen);
+        await untilCalled(mockRichTextWebController.editorController.setText('<p>body</p>'));
+
+        verify(mockRichTextWebController.editorController.setText('<p>body</p>')).called(1);
+      });
+
+      test(
+        'Should not write the editor HTML back\n'
+        'When code view becomes busy during getText',
+      () async {
+        final html = Completer<String>();
+        when(mockRichTextWebController.editorController.getText())
+            .thenAnswer((_) => html.future);
+
+        composerController?.displayScreenTypeComposerAction(ScreenDisplayMode.fullScreen);
+        await untilCalled(mockRichTextWebController.editorController.getText());
+        mockRichTextWebController.isCodeViewBusyForTest = true;
+        const rawHtml = '<img src=x onerror="alert(1)">';
+        html.complete(rawHtml);
+        await Future<void>.delayed(Duration.zero);
+
+        verifyNever(mockRichTextWebController.editorController.setText(rawHtml));
+        expect(composerController?.screenDisplayMode.value, ScreenDisplayMode.fullScreen);
+      });
+    });
+
+    group('oversize files and the Drive recovery:', () {
+      testWidgets(
+        'Should hand the files to the Drive recovery and not upload them\n'
+        'When they exceed the server limit and Drive is enabled',
+      (tester) async {
+        when(mockMailboxDashBoardController.maxSizeAttachmentsPerEmail)
+            .thenReturn(UnsignedInt(100));
+        // The dashboard mock is shared by the whole file: drop the limit after the test.
+        addTearDown(() => when(mockMailboxDashBoardController.maxSizeAttachmentsPerEmail)
+            .thenReturn(null));
+        final container = _buildDriveRecoveryContainer();
+        addTearDown(container.dispose);
+        final startedBatches = _recordStartedDriveBatches(container);
+        await tester.pumpWidget(WidgetFixtures.makeTestableWidget(
+          providerContainer: container,
+          child: const SizedBox.shrink(),
+        ));
+        // Lets the localizations load: the recovery's dialog reads them.
+        await tester.pumpAndSettle();
+        final context = tester.element(find.byType(SizedBox));
+        var allowed = false;
+
+        unawaited(composerController!.attachmentUploadValidationService.validateFiles(
+          context: context,
+          files: [
+            FileBytesInfo(fileName: 'big.zip', fileSize: 200, bytes: Uint8List(200)),
+          ],
+          onAllowed: () => allowed = true,
+        ));
+        await tester.pumpAndSettle();
+
+        expect(startedBatches, [['big.zip']]);
+        expect(allowed, isFalse);
+      });
+    });
+
+    group('markCleanClose - platform guard:', () {
+      test(
+          'Should set isCleanClose flag in the notifier\n'
+          'When on Android with valid autoSaveComposerId', () {
+        debugDefaultTargetPlatformOverride = TargetPlatform.android;
+        addTearDown(() {
+          debugDefaultTargetPlatformOverride = null;
+          appProviderContainer
+              .invalidate(composerAutoSaveProvider('mark-cc-android-test'));
+        });
+
+        final ctrl = ComposerController(
+          mockLocalFilePickerInteractor,
+          mockLocalImagePickerInteractor,
+          mockGetEmailContentInteractor,
+          mockGetAllIdentitiesInteractor,
+          mockUploadController,
+          mockSaveComposerCacheInteractor,
+          mockDownloadImageAsBase64Interactor,
+          mockTransformHtmlEmailContentInteractor,
+          mockGetServerSettingInteractor,
+          mockCreateNewAndSendEmailInteractor,
+          mockCreateNewAndSaveEmailToDraftsInteractor,
+          mockPrintEmailInteractor,
+          mockComposerRepository,
+          mockSaveTemplateEmailInteractor,
+          autoSaveComposerId: 'mark-cc-android-test',
+        );
+
+        // act
+        ctrl.markCleanClose();
+
+        // assert
+        expect(
+          appProviderContainer
+              .read(composerAutoSaveProvider('mark-cc-android-test').notifier)
+              .isCleanClose,
+          isTrue,
+        );
+      });
+
+      test(
+          'Should be a no-op\n'
+          'When platform is not Android even with valid autoSaveComposerId',
+          () {
+        debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+        addTearDown(() {
+          debugDefaultTargetPlatformOverride = null;
+          appProviderContainer
+              .invalidate(composerAutoSaveProvider('mark-cc-noop-test'));
+        });
+
+        final ctrl = ComposerController(
+          mockLocalFilePickerInteractor,
+          mockLocalImagePickerInteractor,
+          mockGetEmailContentInteractor,
+          mockGetAllIdentitiesInteractor,
+          mockUploadController,
+          mockSaveComposerCacheInteractor,
+          mockDownloadImageAsBase64Interactor,
+          mockTransformHtmlEmailContentInteractor,
+          mockGetServerSettingInteractor,
+          mockCreateNewAndSendEmailInteractor,
+          mockCreateNewAndSaveEmailToDraftsInteractor,
+          mockPrintEmailInteractor,
+          mockComposerRepository,
+          mockSaveTemplateEmailInteractor,
+          autoSaveComposerId: 'mark-cc-noop-test',
+        );
+
+        // act
+        ctrl.markCleanClose();
+
+        // assert — notifier should remain at default (isCleanClose: false)
+        expect(
+          appProviderContainer
+              .read(composerAutoSaveProvider('mark-cc-noop-test').notifier)
+              .isCleanClose,
+          isFalse,
+        );
+      });
+      // composerController has composerId = null in this test setup.
+      // _autoSaveNotifier() returns null for null composerId, so no provider
+      // entry is created regardless of platform. These tests verify that
+      // markCleanClose() does not throw and behaves safely on all platforms.
+
+      test(
+        'Should not throw on web\n'
+        'When composerId is null',
+      () {
+        PlatformInfo.isTestingForWeb = true;
+        addTearDown(() => PlatformInfo.isTestingForWeb = false);
+
+        expect(
+          () => composerController?.markCleanClose(),
+          returnsNormally,
+        );
+      });
+
+      test(
+        'Should not throw on non-web\n'
+        'When composerId is null',
+      () {
+        PlatformInfo.isTestingForWeb = false;
+
+        expect(
+          () => composerController?.markCleanClose(),
+          returnsNormally,
+        );
+      });
+    });
+
+    // Runs when the app is forced to log out (e.g. rejected OIDC refresh) with
+    // a composer open: web saves the draft to cache before the redirect.
+    group('capabilities of the shown account:', () {
+      void showBob(Session session) {
+        mockMailboxDashBoardController.currentSession = session;
+        mockMailboxDashBoardController.shownAccountIdOverride = DelegationFixtures.bobAccountId;
+        addTearDown(() {
+          mockMailboxDashBoardController.currentSession = SessionFixtures.aliceSession;
+          mockMailboxDashBoardController.shownAccountIdOverride = null;
+          mockMailboxDashBoardController.scribeEndpointAccountIds = {};
+        });
+      }
+
+      test('SHOULD NOT offer AI Scribe while the shown account has no Scribe endpoint, even though mine has', () {
+        showBob(DelegationFixtures.session());
+        mockMailboxDashBoardController.scribeEndpointAccountIds = {AccountFixtures.aliceAccountId};
+
+        expect(composerController!.isAIScribeAvailable, isFalse);
+      });
+
+      test('offers AI Scribe while both my own and the shown account have a Scribe endpoint', () {
+        showBob(DelegationFixtures.session());
+        mockMailboxDashBoardController.scribeEndpointAccountIds = {
+          AccountFixtures.aliceAccountId,
+          DelegationFixtures.bobAccountId,
+        };
+
+        expect(composerController!.isAIScribeAvailable, isTrue);
+      });
+
+      group('getAutoCompleteSuggestion:', () {
+        late MockGetAutoCompleteInteractor getAutoCompleteInteractor;
+
+        setUp(() {
+          getAutoCompleteInteractor = MockGetAutoCompleteInteractor();
+          Get.put<GetAutoCompleteInteractor>(getAutoCompleteInteractor);
+          when(getAutoCompleteInteractor.execute(any))
+              .thenAnswer((_) async => Right(GetAutoCompleteSuccess([])));
+        });
+
+        test('SHOULD NOT query contacts while the shown account has no contact autocomplete, even though mine has', () async {
+          showBob(DelegationFixtures.sessionWithBobCapabilities(
+            {CapabilityIdentifier.jmapMail},
+            myExtraCapabilities: {tmailContactCapabilityIdentifier},
+          ));
+
+          await composerController!.getAutoCompleteSuggestion('car');
+
+          verifyNever(getAutoCompleteInteractor.execute(any));
+        });
+
+        test('queries the contacts of the shown account, not of my own', () async {
+          showBob(DelegationFixtures.sessionWithBobCapabilities(
+            {CapabilityIdentifier.jmapMail, tmailContactCapabilityIdentifier},
+          ));
+
+          await composerController!.getAutoCompleteSuggestion('car');
+
+          final pattern = verify(getAutoCompleteInteractor.execute(captureAny)).captured.single as AutoCompletePattern;
+          expect(pattern.accountId, DelegationFixtures.bobAccountId);
+        });
+      });
+    });
+
+    group('onBeforeReconnect:', () {
+      const emailContent = '<p>unsent draft</p>';
+
+      test(
+        'Should save the composer cache\n'
+        'When platform is web and account and session are available',
+      () async {
+        PlatformInfo.isTestingForWeb = true;
+        addTearDown(() => PlatformInfo.isTestingForWeb = false);
+        composerController?.richTextWebController = mockRichTextWebController;
+        composerController?.setTextEditorWeb(emailContent);
+        composerController?.composerArguments.value = ComposerArguments();
+        when(mockUploadController.attachmentsUploaded).thenReturn([]);
+        when(mockComposerRepository.removeCollapsedExpandedSignatureEffect(
+          emailContent: anyNamed('emailContent'),
+        )).thenAnswer((_) async => emailContent);
+        when(mockSaveComposerCacheInteractor.execute(
+          createEmailRequest: anyNamed('createEmailRequest'),
+          isPersistent: anyNamed('isPersistent'),
+        )).thenAnswer((_) async => Right(UIState.idle));
+
+        await composerController?.onBeforeReconnect();
+
+        final request = verify(mockSaveComposerCacheInteractor.execute(
+          createEmailRequest: captureAnyNamed('createEmailRequest'),
+          isPersistent: anyNamed('isPersistent'),
+        )).captured.single as CreateEmailRequest;
+        expect(request.emailContent, emailContent);
+        expect(request.accountId, AccountFixtures.aliceAccountId);
+      });
+
+      test(
+        'Should save the latest draft hash instead of the stale route one\n'
+        'When the draft hash changed after the composer opened',
+      () async {
+        PlatformInfo.isTestingForWeb = true;
+        addTearDown(() => PlatformInfo.isTestingForWeb = false);
+        composerController?.richTextWebController = mockRichTextWebController;
+        composerController?.setTextEditorWeb(emailContent);
+        composerController?.composerArguments.value =
+            ComposerArguments(savedDraftHash: 123);
+        composerController?.currentEmailActionType = EmailActionType.editDraft;
+        when(mockUploadController.attachmentsUploaded).thenReturn([]);
+        when(mockComposerRepository.removeCollapsedExpandedSignatureEffect(
+          emailContent: anyNamed('emailContent'),
+        )).thenAnswer((_) async => emailContent);
+        when(mockSaveComposerCacheInteractor.execute(
+          createEmailRequest: anyNamed('createEmailRequest'),
+          isPersistent: anyNamed('isPersistent'),
+        )).thenAnswer((_) async => Right(UIState.idle));
+        await composerController?.initEmailDraftHash();
+        final latestHash = composerController?.savedEmailDraftHash;
+        expect(latestHash, isNot(123));
+
+        await composerController?.onBeforeReconnect();
+
+        final request = verify(mockSaveComposerCacheInteractor.execute(
+          createEmailRequest: captureAnyNamed('createEmailRequest'),
+          isPersistent: anyNamed('isPersistent'),
+        )).captured.single as CreateEmailRequest;
+        expect(request.savedDraftHash, latestHash);
+      });
+
+      test(
+        'Should do nothing\n'
+        'When platform is not web',
+      () async {
+        PlatformInfo.isTestingForWeb = false;
+        composerController?.composerArguments.value = ComposerArguments();
+
+        await composerController?.onBeforeReconnect();
+
+        verifyNever(mockSaveComposerCacheInteractor.execute(
+          createEmailRequest: anyNamed('createEmailRequest'),
+          isPersistent: anyNamed('isPersistent'),
+        ));
+      });
+
+      // The account/session guard runs on web too. If either is already gone
+      // when the forced logout starts, the draft is not written — logout still
+      // proceeds, so the draft is lost. Locked here so the skip stays a
+      // deliberate choice rather than a silent regression.
+      test(
+        'Should skip the save without throwing\n'
+        'When platform is web but the account is already gone',
+      () async {
+        PlatformInfo.isTestingForWeb = true;
+        addTearDown(() => PlatformInfo.isTestingForWeb = false);
+        mockMailboxDashBoardController.currentAccountId = null;
+        addTearDown(() => mockMailboxDashBoardController.currentAccountId =
+            AccountFixtures.aliceAccountId);
+        composerController?.richTextWebController = mockRichTextWebController;
+        composerController?.setTextEditorWeb(emailContent);
+        composerController?.composerArguments.value = ComposerArguments();
+
+        await composerController?.onBeforeReconnect();
+
+        verifyNever(mockSaveComposerCacheInteractor.execute(
+          createEmailRequest: anyNamed('createEmailRequest'),
+          isPersistent: anyNamed('isPersistent'),
+        ));
+      });
+
+      test(
+        'Should skip the save without throwing\n'
+        'When platform is web but the session is already gone',
+      () async {
+        PlatformInfo.isTestingForWeb = true;
+        addTearDown(() => PlatformInfo.isTestingForWeb = false);
+        mockMailboxDashBoardController.currentSession = null;
+        addTearDown(() => mockMailboxDashBoardController.currentSession =
+            SessionFixtures.aliceSession);
+        composerController?.richTextWebController = mockRichTextWebController;
+        composerController?.setTextEditorWeb(emailContent);
+        composerController?.composerArguments.value = ComposerArguments();
+
+        await composerController?.onBeforeReconnect();
+
+        verifyNever(mockSaveComposerCacheInteractor.execute(
+          createEmailRequest: anyNamed('createEmailRequest'),
+          isPersistent: anyNamed('isPersistent'),
+        ));
+      });
+    });
+
+    group('browser reload listeners:', () {
+      String cacheKeyFor(String composerId) => TupleKey(
+            EmailActionType.reopenComposerBrowser.name,
+            AccountFixtures.aliceAccountId.asString,
+            SessionFixtures.aliceSession.username.value,
+            composerId,
+          ).toString();
+
+      ComposerSessionCacheDatasourceImpl createSessionDatasource(
+        String composerId,
+      ) {
+        final datasource = ComposerSessionCacheDatasourceImpl(
+          mockCacheExceptionThrower,
+        );
+        addTearDown(() async => datasource.removeComposerCacheById(
+              AccountFixtures.aliceAccountId,
+              SessionFixtures.aliceSession.username,
+              composerId,
+            ));
+        return datasource;
+      }
+
+      void registerReloadHandler(
+        ComposerController controller,
+        ComposerSessionCacheDatasourceImpl datasource,
+      ) {
+        controller.registerReloadCacheAction(
+          WebComposerReloadCacheHandler(
+            WebComposerReloadSnapshotBuilder(controller).build,
+            SaveComposerReloadCacheInteractor(
+              ComposerReloadCacheRepositoryImpl(datasource),
+            ),
+          ).saveBeforeUnload,
+        );
+      }
+
+      setUp(() {
+        PlatformInfo.isTestingForWeb = true;
+        addTearDown(() => PlatformInfo.isTestingForWeb = false);
+        mockMailboxDashBoardController.currentComposerManager =
+            _MockComposerManager();
+        addTearDown(
+          () => mockMailboxDashBoardController.currentComposerManager = null,
+        );
+        when(mockUploadController.attachmentsUploaded).thenReturn([]);
+        when(mockUploadController.mapInlineAttachments).thenReturn({});
+      });
+
+      test(
+        'saves synchronously and restores composer content after reload',
+      () {
+        const composerId = 'reload-composer';
+        const emailContent = '<p>unsent draft<img src="cid:inline-1"></p>';
+        final arguments = ComposerArguments(
+          emailActionType: EmailActionType.compose,
+          composerId: composerId,
+          savedDraftHash: 123,
+          savedActionType: EmailActionType.compose,
+        );
+        final controller = createComposerController(
+          composerId: composerId,
+          arguments: arguments,
+        )..composerArguments.value = arguments;
+        controller.currentEmailActionType = arguments.emailActionType;
+        controller.savedActionType = arguments.savedActionType;
+        controller.subjectEmail.value = 'Unsent subject';
+        controller.listToEmailAddress = [
+          EmailAddress(null, 'recipient@example.com'),
+        ];
+        controller.toEmailAddressController.text = 'typed@example.com';
+        controller.listCcEmailAddress = [EmailAddress(null, 'cc@example.com')];
+        controller.listBccEmailAddress = [EmailAddress(null, 'bcc@example.com')];
+        controller.listReplyToEmailAddress = [
+          EmailAddress(null, 'reply-to@example.com'),
+        ];
+        controller.hasRequestReadReceipt.value = true;
+        controller.isMarkAsImportant.value = true;
+        controller.screenDisplayMode.value = ScreenDisplayMode.minimize;
+        controller.emailIdEditing = EmailId(Id('saved-draft'));
+        controller.currentTemplateEmailId = EmailId(Id('template'));
+        controller.setTextEditorWeb(emailContent);
+        when(mockUploadController.attachmentsUploaded).thenReturn([
+          Attachment(blobId: Id('blob-1'), name: 'note.txt'),
+        ]);
+        when(mockUploadController.mapInlineAttachments).thenReturn({
+          'inline-1': Attachment(
+            blobId: Id('inline-blob'),
+            cid: 'inline-1',
+            disposition: ContentDisposition.inline,
+          ),
+        });
+
+        final datasource = createSessionDatasource(composerId);
+        registerReloadHandler(controller, datasource);
+
+        // beforeunload cannot await a Future: storage must already be written.
+        controller.onBeforeUnloadBrowserListener(html.Event('beforeunload'));
+        final savedJson = browser_html.window.sessionStorage[
+            cacheKeyFor(composerId)];
+        expect(savedJson, isNotNull);
+
+        final cache = ComposerCache.fromJson(jsonDecode(savedJson!));
+        final restored = ComposerArguments.fromSessionStorageBrowser(cache);
+        expect(restored.emailContents, emailContent);
+        expect(restored.presentationEmail?.subject, 'Unsent subject');
+        expect(restored.presentationEmail?.to?.map((address) => address.email),
+            containsAll(['recipient@example.com', 'typed@example.com']));
+        expect(restored.presentationEmail?.cc?.single.email, 'cc@example.com');
+        expect(restored.presentationEmail?.bcc?.single.email, 'bcc@example.com');
+        expect(restored.presentationEmail?.replyTo?.single.email,
+            'reply-to@example.com');
+        expect(restored.attachments?.single.blobId, Id('blob-1'));
+        expect(restored.inlineImages?.single.blobId, Id('inline-blob'));
+        expect(restored.hasRequestReadReceipt, isTrue);
+        expect(restored.isMarkAsImportant, isTrue);
+        expect(restored.displayMode, ScreenDisplayMode.minimize);
+        expect(restored.savedEmailDraftId, EmailId(Id('saved-draft')));
+        expect(restored.savedEmailTemplateId, EmailId(Id('template')));
+        expect(restored.savedDraftMailboxId, isNull);
+        expect(restored.savedDraftHash, 123);
+        expect(restored.savedActionType, EmailActionType.compose);
+      });
+
+      group('inline images:', () {
+        const composerId = 'reload-inline-images';
+        final inlineImage = Attachment(
+          blobId: Id('inline-blob'),
+          cid: 'inline-1',
+          disposition: ContentDisposition.inline,
+        );
+
+        ComposerArguments reloadWithEditorContent(String editorContent) {
+          final arguments = ComposerArguments(
+            emailActionType: EmailActionType.compose,
+            composerId: composerId,
+          );
+          final controller = createComposerController(
+            composerId: composerId,
+            arguments: arguments,
+          )..composerArguments.value = arguments;
+          controller.currentEmailActionType = arguments.emailActionType;
+          controller.setTextEditorWeb(editorContent);
+          when(mockUploadController.mapInlineAttachments)
+              .thenReturn({'inline-1': inlineImage});
+          registerReloadHandler(controller, createSessionDatasource(composerId));
+
+          controller.onBeforeUnloadBrowserListener(html.Event('beforeunload'));
+
+          final savedJson = browser_html.window.sessionStorage[
+              cacheKeyFor(composerId)];
+          return ComposerArguments.fromSessionStorageBrowser(
+            ComposerCache.fromJson(jsonDecode(savedJson!)),
+          );
+        }
+
+        test(
+          'an uploaded image still in base64 in the editor restores as an '
+          'inline image, not as an outside attachment',
+        () {
+          final restored = reloadWithEditorContent(
+            '<p>hi<img id="cid:inline-1" src="data:image/png;base64,AAAA"></p>',
+          );
+
+          expect(restored.attachments, isEmpty);
+          expect(restored.inlineImages?.single.blobId, Id('inline-blob'));
+          expect(restored.emailContents, contains('src="cid:inline-1"'));
+          expect(restored.emailContents, isNot(contains('data:image')));
+        });
+
+        test(
+          'an uploaded image removed from the editor is dropped, not listed '
+          'as an outside attachment',
+        () {
+          final restored = reloadWithEditorContent('<p>no image left</p>');
+
+          expect(restored.attachments, isEmpty);
+          expect(restored.inlineImages, isEmpty);
+        });
+      });
+
+      test('uses the selected identity while its async setup is pending', () {
+        const composerId = 'reload-pending-identity';
+        final selectedIdentity = Identity(
+          id: IdentityId(Id('selected-identity')),
+          name: 'Work alias',
+          email: 'alias@example.com',
+        );
+        final otherIdentity = Identity(
+          id: IdentityId(Id('other-identity')),
+          email: 'other@example.com',
+        );
+        final arguments = ComposerArguments(
+          emailActionType: EmailActionType.reopenComposerBrowser,
+          composerId: composerId,
+          selectedIdentityId: selectedIdentity.id,
+          savedActionType: EmailActionType.compose,
+        );
+        final controller = createComposerController(
+          composerId: composerId,
+          arguments: arguments,
+        )..composerArguments.value = arguments;
+        controller.currentEmailActionType = EmailActionType.reopenComposerBrowser;
+        controller.listFromIdentities.value = [otherIdentity, selectedIdentity];
+        controller.setTextEditorWeb('<p>edited content</p>');
+        final datasource = createSessionDatasource(composerId);
+        registerReloadHandler(controller, datasource);
+
+        controller.onBeforeUnloadBrowserListener(html.Event('beforeunload'));
+
+        final savedJson = browser_html.window.sessionStorage[cacheKeyFor(composerId)];
+        final restored = ComposerArguments.fromSessionStorageBrowser(
+          ComposerCache.fromJson(jsonDecode(savedJson!)),
+        );
+        expect(restored.selectedIdentityId, selectedIdentity.id);
+        expect(restored.presentationEmail?.from?.single.email,
+            'alias@example.com');
+
+        final incomplete = createComposerController(
+          composerId: composerId,
+          arguments: arguments,
+        )..composerArguments.value = arguments;
+        incomplete.currentEmailActionType = EmailActionType.reopenComposerBrowser;
+        incomplete.setTextEditorWeb('<p>newer text, identity still unavailable</p>');
+        registerReloadHandler(incomplete, datasource);
+        incomplete.onBeforeUnloadBrowserListener(html.Event('beforeunload'));
+        expect(browser_html.window.sessionStorage[cacheKeyFor(composerId)],
+            savedJson);
+      });
+
+      test('uses the default identity from arguments before setup begins', () {
+        const composerId = 'reload-default-identity';
+        final defaultIdentity = Identity(
+          id: IdentityId(Id('default-identity')),
+          email: 'default@example.com',
+        );
+        final arguments = ComposerArguments(
+          emailActionType: EmailActionType.compose,
+          composerId: composerId,
+          identities: [defaultIdentity],
+        );
+        final controller = createComposerController(
+          composerId: composerId,
+          arguments: arguments,
+        )..composerArguments.value = arguments;
+        controller.setTextEditorWeb('<p>early content</p>');
+        final datasource = createSessionDatasource(composerId);
+        registerReloadHandler(controller, datasource);
+
+        controller.onBeforeUnloadBrowserListener(html.Event('beforeunload'));
+
+        final restored = ComposerArguments.fromSessionStorageBrowser(
+          ComposerCache.fromJson(jsonDecode(
+            browser_html.window.sessionStorage[cacheKeyFor(composerId)]!,
+          )),
+        );
+        expect(restored.selectedIdentityId, defaultIdentity.id);
+        expect(restored.presentationEmail?.from?.single.email,
+            'default@example.com');
+      });
+
+      test(
+        'keeps the identity the user switched to, and applies its signature, '
+        'after reload',
+      () async {
+        const composerId = 'reload-switched-identity';
+        final workIdentity = Identity(
+          id: IdentityId(Id('work-identity')),
+          email: 'work@example.com',
+          htmlSignature: Signature('<p>Work signature</p>'),
+        );
+        final personalIdentity = Identity(
+          id: IdentityId(Id('personal-identity')),
+          email: 'personal@example.com',
+          htmlSignature: Signature('<p>Personal signature</p>'),
+        );
+        final arguments = ComposerArguments(
+          emailActionType: EmailActionType.compose,
+          composerId: composerId,
+          identities: [workIdentity, personalIdentity],
+          selectedIdentityId: workIdentity.id,
+        );
+        final controller = createComposerController(
+          composerId: composerId,
+          arguments: arguments,
+        )..composerArguments.value = arguments;
+        controller.currentEmailActionType = EmailActionType.compose;
+        controller.listFromIdentities.value = [workIdentity, personalIdentity];
+        // The composer opened with the default identity, then the user
+        // switched From to the personal one.
+        controller.identitySelected.value = personalIdentity;
+        controller.setTextEditorWeb('<p>draft</p><p>Personal signature</p>');
+        registerReloadHandler(controller, createSessionDatasource(composerId));
+
+        controller.onBeforeUnloadBrowserListener(html.Event('beforeunload'));
+
+        final restored = ComposerArguments.fromSessionStorageBrowser(
+          ComposerCache.fromJson(jsonDecode(
+            browser_html.window.sessionStorage[cacheKeyFor(composerId)]!,
+          )),
+        );
+        expect(restored.selectedIdentityId, personalIdentity.id);
+
+        // The default identity is still listed first after reload.
+        final reopened = createComposerController(
+          composerId: composerId,
+          arguments: restored,
+        )..composerArguments.value = restored;
+        reopened.currentEmailActionType = EmailActionType.reopenComposerBrowser;
+        reopened.savedActionType = restored.savedActionType;
+        reopened.listFromIdentities.value = [workIdentity, personalIdentity];
+        reopened.richTextWebController = mockRichTextWebController;
+        final editor =
+            mockRichTextWebController.editorController as MockHtmlEditorController;
+        clearInteractions(editor);
+        when(mockTransformHtmlEmailContentInteractor.execute(any, any))
+            .thenAnswer((invocation) => Stream.value(Right(
+                TransformHtmlEmailContentSuccess(
+                    invocation.positionalArguments.first as String))));
+
+        await reopened.setupSelectedIdentity();
+
+        expect(reopened.identitySelected.value, personalIdentity);
+        verify(editor.insertSignature(
+          argThat(contains('Personal signature')),
+          allowCollapsed: false,
+        )).called(1);
+        verifyNever(editor.insertSignature(
+          argThat(contains('Work signature')),
+          allowCollapsed: anyNamed('allowCollapsed'),
+        ));
+      });
+
+      test('keeps reply threading through two reload snapshots', () {
+        const composerId = 'reload-reply';
+        final messageId = MessageIdsHeaderValue({'original@example.com'});
+        final references = MessageIdsHeaderValue({'ancestor@example.com'});
+        final arguments = ComposerArguments(
+          emailActionType: EmailActionType.reply,
+          composerId: composerId,
+          messageId: messageId,
+          references: references,
+        );
+        final controller = createComposerController(
+          composerId: composerId,
+          arguments: arguments,
+        )..composerArguments.value = arguments;
+        controller.currentEmailActionType = EmailActionType.reply;
+        controller.setTextEditorWeb('<p>reply body</p>');
+        final datasource = createSessionDatasource(composerId);
+        registerReloadHandler(controller, datasource);
+
+        controller.onBeforeUnloadBrowserListener(html.Event('beforeunload'));
+        final key = cacheKeyFor(composerId);
+        final firstCache = ComposerCache.fromJson(
+          jsonDecode(browser_html.window.sessionStorage[key]!),
+        );
+        final restored = ComposerArguments.fromSessionStorageBrowser(firstCache);
+        expect(restored.messageId, messageId);
+        expect(restored.references?.ids,
+            containsAll(['original@example.com', 'ancestor@example.com']));
+
+        final reopened = createComposerController(
+          composerId: composerId,
+          arguments: restored,
+        )..composerArguments.value = restored;
+        reopened.currentEmailActionType = EmailActionType.reopenComposerBrowser;
+        reopened.savedActionType = restored.savedActionType;
+        reopened.setTextEditorWeb('<p>edited reply body</p>');
+        registerReloadHandler(reopened, datasource);
+        reopened.onBeforeUnloadBrowserListener(html.Event('beforeunload'));
+
+        final secondCache = ComposerCache.fromJson(
+          jsonDecode(browser_html.window.sessionStorage[key]!),
+        );
+        expect(secondCache.email?.inReplyTo, messageId);
+        expect(secondCache.email?.references?.ids,
+            containsAll(['original@example.com', 'ancestor@example.com']));
+      });
+
+      test('keeps the original draft mailbox when reopening an edited draft', () {
+        const composerId = 'reload-edit-draft';
+        final draftMailboxId = MailboxId(Id('original-draft-mailbox'));
+        final arguments = ComposerArguments(
+          emailActionType: EmailActionType.editDraft,
+          composerId: composerId,
+          savedDraftMailboxId: draftMailboxId,
+        );
+        final controller = createComposerController(
+          composerId: composerId,
+          arguments: arguments,
+        )..composerArguments.value = arguments;
+        controller.currentEmailActionType = EmailActionType.editDraft;
+        controller.setTextEditorWeb('<p>edited draft</p>');
+        final datasource = createSessionDatasource(composerId);
+        registerReloadHandler(controller, datasource);
+
+        controller.onBeforeUnloadBrowserListener(html.Event('beforeunload'));
+        final cache = ComposerCache.fromJson(jsonDecode(
+          browser_html.window.sessionStorage[cacheKeyFor(composerId)]!,
+        ));
+        final restored = ComposerArguments.fromSessionStorageBrowser(cache);
+        expect(restored.savedDraftMailboxId, draftMailboxId);
+        expect(restored.savedActionType, EmailActionType.editDraft);
+
+        final reopened = createComposerController(
+          composerId: composerId,
+          arguments: restored,
+        )..composerArguments.value = restored;
+        reopened.currentEmailActionType = EmailActionType.reopenComposerBrowser;
+        expect(reopened.getDraftMailboxIdForComposer(), draftMailboxId);
+      });
+
+      test('uses the latest saved draft hash instead of stale route arguments',
+          () async {
+        const composerId = 'reload-new-draft-hash';
+        final arguments = ComposerArguments(
+          emailActionType: EmailActionType.editDraft,
+          composerId: composerId,
+          savedDraftHash: 123,
+        );
+        final controller = createComposerController(
+          composerId: composerId,
+          arguments: arguments,
+        )..composerArguments.value = arguments;
+        controller.currentEmailActionType = EmailActionType.editDraft;
+        controller.setTextEditorWeb('<p>saved content</p>');
+        when(mockComposerRepository.removeCollapsedExpandedSignatureEffect(
+          emailContent: anyNamed('emailContent'),
+        )).thenAnswer((invocation) async =>
+            invocation.namedArguments[#emailContent] as String);
+        await controller.initEmailDraftHash();
+        final latestHash = controller.savedEmailDraftHash;
+        expect(latestHash, isNot(123));
+        final datasource = createSessionDatasource(composerId);
+        registerReloadHandler(controller, datasource);
+
+        controller.onBeforeUnloadBrowserListener(html.Event('beforeunload'));
+
+        final cache = ComposerCache.fromJson(jsonDecode(
+          browser_html.window.sessionStorage[cacheKeyFor(composerId)]!,
+        ));
+        expect(cache.draftHash, latestHash);
+      });
+
+      test('keeps the previous snapshot when restored content is unavailable',
+          () {
+        const composerId = 'reload-incomplete';
+        final datasource = createSessionDatasource(composerId);
+        final initial = createComposerController(
+          composerId: composerId,
+          arguments: ComposerArguments(
+            emailActionType: EmailActionType.compose,
+            composerId: composerId,
+          ),
+        );
+        initial.composerArguments.value = initial.composerArgs;
+        initial.setTextEditorWeb('<p>old content</p>');
+        registerReloadHandler(initial, datasource);
+        initial.onBeforeUnloadBrowserListener(html.Event('beforeunload'));
+        final key = cacheKeyFor(composerId);
+        final previous = browser_html.window.sessionStorage[key];
+        expect(previous, isNotNull);
+
+        final restored = createComposerController(
+          composerId: composerId,
+          arguments: ComposerArguments(
+            emailActionType: EmailActionType.reopenComposerBrowser,
+            composerId: composerId,
+          ),
+        );
+        restored.composerArguments.value = restored.composerArgs;
+        restored.currentEmailActionType = EmailActionType.reopenComposerBrowser;
+        registerReloadHandler(restored, datasource);
+        restored.onBeforeUnloadBrowserListener(html.Event('beforeunload'));
+        expect(browser_html.window.sessionStorage[key], previous);
+
+        restored.setTextEditorWeb('<p>partial content</p>');
+        restored.emailContentsViewState.value =
+            Left(GetEmailContentFailure(StateError('restore failed')));
+        restored.onBeforeUnloadBrowserListener(html.Event('beforeunload'));
+        expect(browser_html.window.sessionStorage[key], previous);
+      });
+    });
+
+    group('tearDownMobileAutoSave safety:', () {
+      test(
+          'periodicSnapshotTimer is active after initMobileAutoSave\n'
+          'When autoSaveComposerId is set', () {
+        final ctrl = ComposerController(
+          mockLocalFilePickerInteractor,
+          mockLocalImagePickerInteractor,
+          mockGetEmailContentInteractor,
+          mockGetAllIdentitiesInteractor,
+          mockUploadController,
+          mockSaveComposerCacheInteractor,
+          mockDownloadImageAsBase64Interactor,
+          mockTransformHtmlEmailContentInteractor,
+          mockGetServerSettingInteractor,
+          mockCreateNewAndSendEmailInteractor,
+          mockCreateNewAndSaveEmailToDraftsInteractor,
+          mockPrintEmailInteractor,
+          mockComposerRepository,
+          mockSaveTemplateEmailInteractor,
+          autoSaveComposerId: 'timer-init-test',
+        );
+        addTearDown(() => ctrl.tearDownMobileAutoSave());
+
+        ctrl.initMobileAutoSave();
+
+        expect(ctrl.periodicSnapshotTimer?.isActive, isTrue);
+      });
+
+      test(
+          'periodicSnapshotTimer is null after tearDownMobileAutoSave\n'
+          'When timers were started', () {
+        final ctrl = ComposerController(
+          mockLocalFilePickerInteractor,
+          mockLocalImagePickerInteractor,
+          mockGetEmailContentInteractor,
+          mockGetAllIdentitiesInteractor,
+          mockUploadController,
+          mockSaveComposerCacheInteractor,
+          mockDownloadImageAsBase64Interactor,
+          mockTransformHtmlEmailContentInteractor,
+          mockGetServerSettingInteractor,
+          mockCreateNewAndSendEmailInteractor,
+          mockCreateNewAndSaveEmailToDraftsInteractor,
+          mockPrintEmailInteractor,
+          mockComposerRepository,
+          mockSaveTemplateEmailInteractor,
+          autoSaveComposerId: 'timer-teardown-test',
+        );
+
+        ctrl.initMobileAutoSave();
+        ctrl.tearDownMobileAutoSave();
+
+        expect(ctrl.periodicSnapshotTimer, isNull);
+      });
+
+      test(
+          'mobileAutoSaveLifecycleListener is null after tearDownMobileAutoSave\n'
+          'When listener was started', () {
+        final ctrl = ComposerController(
+          mockLocalFilePickerInteractor,
+          mockLocalImagePickerInteractor,
+          mockGetEmailContentInteractor,
+          mockGetAllIdentitiesInteractor,
+          mockUploadController,
+          mockSaveComposerCacheInteractor,
+          mockDownloadImageAsBase64Interactor,
+          mockTransformHtmlEmailContentInteractor,
+          mockGetServerSettingInteractor,
+          mockCreateNewAndSendEmailInteractor,
+          mockCreateNewAndSaveEmailToDraftsInteractor,
+          mockPrintEmailInteractor,
+          mockComposerRepository,
+          mockSaveTemplateEmailInteractor,
+          autoSaveComposerId: 'listener-teardown-test',
+        );
+
+        ctrl.initMobileAutoSave();
+        ctrl.tearDownMobileAutoSave();
+
+        expect(ctrl.mobileAutoSaveLifecycleListener, isNull);
+      });
+
+      test(
+          'Calling tearDownMobileAutoSave twice does not throw\n'
+          '— idempotent teardown', () {
+        final ctrl = ComposerController(
+          mockLocalFilePickerInteractor,
+          mockLocalImagePickerInteractor,
+          mockGetEmailContentInteractor,
+          mockGetAllIdentitiesInteractor,
+          mockUploadController,
+          mockSaveComposerCacheInteractor,
+          mockDownloadImageAsBase64Interactor,
+          mockTransformHtmlEmailContentInteractor,
+          mockGetServerSettingInteractor,
+          mockCreateNewAndSendEmailInteractor,
+          mockCreateNewAndSaveEmailToDraftsInteractor,
+          mockPrintEmailInteractor,
+          mockComposerRepository,
+          mockSaveTemplateEmailInteractor,
+          autoSaveComposerId: 'idempotent-teardown-test',
+        );
+
+        ctrl.initMobileAutoSave();
+        ctrl.tearDownMobileAutoSave();
+
+        expect(
+          () => ctrl.tearDownMobileAutoSave(),
+          returnsNormally,
+        );
+      });
+
+      // tearDownMobileAutoSave is only called on Android (onClose guard).
+      // With composerId = null, disposeMobileAutoSave cancels any timers and
+      // invalidate is skipped. Verify no exception is thrown.
+      test(
+        'Should not throw\n'
+        'When composerId is null and timers are not started',
+      () {
+        expect(
+          () => composerController?.tearDownMobileAutoSave(),
+          returnsNormally,
+        );
+      });
+    });
+
+    group('handleDrivePickResult test:', () {
+      final linkDoc = DriveDocument(
+        id: 'drive-doc-1',
+        name: 'Report',
+        size: 100,
+        mimeType: 'application/pdf',
+        sharingLink: Uri.parse('https://drive.example.com/report'),
+      );
+
+      late CapturingLogHandler logHandler;
+
+      setUp(() {
+        logHandler = CapturingLogHandler();
+        AppLoggerRegistry.instance.registerHandler(logHandler);
+        Get.put(DriveAttachmentHandler());
+        composerController?.richTextMobileTabletController =
+            mockRichTextMobileTabletController;
+        when(mockRichTextMobileTabletController.htmlEditorApi)
+            .thenReturn(mockHtmlEditorApi);
+        when(mockRichTextMobileTabletController.restoreMobileEditorFocus())
+            .thenAnswer((_) async {});
+        when(mockHtmlEditorApi.insertHtml(any)).thenAnswer((_) async {});
+      });
+
+      tearDown(() => AppLoggerRegistry.instance.resetForTesting());
+
+      // handleDrivePickResult awaits SchedulerBinding.instance.endOfFrame on
+      // mobile, which only resolves once a frame is pumped — testWidgets +
+      // tester.pump() drives that, a plain test() would hang forever.
+      testWidgets(
+        'Should restore mobile editor focus and insert the Drive link html\n'
+        'When a file is picked from Drive on mobile',
+      (tester) async {
+        final resultFuture = composerController?.handleDrivePickResult([linkDoc]);
+        await tester.pumpAndSettle();
+        await resultFuture;
+
+        verify(mockRichTextMobileTabletController.restoreMobileEditorFocus())
+            .called(1);
+        final captured =
+            verify(mockHtmlEditorApi.insertHtml(captureAny)).captured;
+        expect(captured, hasLength(1));
+        expect(captured.single as String, contains('https://drive.example.com/report'));
+      });
+
+      testWidgets(
+        'Should restore focus before inserting html\n'
+        'When a file is picked from Drive on mobile',
+      (tester) async {
+        final callOrder = <String>[];
+        when(mockRichTextMobileTabletController.restoreMobileEditorFocus())
+            .thenAnswer((_) async {
+          callOrder.add('restoreFocus');
+        });
+        when(mockHtmlEditorApi.insertHtml(any)).thenAnswer((_) async {
+          callOrder.add('insertHtml');
+        });
+
+        final resultFuture = composerController?.handleDrivePickResult([linkDoc]);
+        await tester.pumpAndSettle();
+        await resultFuture;
+
+        expect(callOrder, ['restoreFocus', 'insertHtml']);
+      });
+
+      final attachmentDoc = DriveDocument(
+        id: 'drive-doc-2',
+        name: 'Report.pdf',
+        size: 100,
+        mimeType: 'application/pdf',
+        downloadLink: Uri.parse('https://drive.example.com/report/download'),
+      );
+
+      Future<void> expectTransferFailedWithoutUpload(WidgetTester tester) async {
+        final resultFuture =
+            composerController?.handleDrivePickResult([attachmentDoc]);
+        await tester.pumpAndSettle();
+        await resultFuture;
+
+        final captured =
+            verify(mockToastManager.showMessageFailure(captureAny)).captured;
+        expect(captured, hasLength(1));
+        final failure = captured.single as DrivePickFailure;
+        // The bare Exception marks the not-started outcome; a thrown error
+        // would have come through handleDrivePickResult's catch instead.
+        expect(failure.error.toString(), 'Exception');
+        // No placeholder means the transfer never reached the runner.
+        verifyNever(mockUploadController.addDownloadingPlaceholders(any));
+
+        // One diagnostic for the batch, and it must not name the account.
+        expect(logHandler.errorRecords, hasLength(1));
+        final record = logHandler.errorRecords.single;
+        expect(record.extras?.keys, isNot(contains('accountId')));
+        expect(
+          record.rawMessage,
+          isNot(contains(AccountFixtures.aliceAccountId.id.value)),
+        );
+        expect(record.extras, containsPair('docCount', 1));
+      }
+
+      testWidgets(
+        'Should show the transfer failure toast and never start an upload\n'
+        'When jmapUrl is unavailable',
+      (tester) async {
+        when(mockDynamicUrlInterceptors.jmapUrl).thenReturn('');
+
+        await expectTransferFailedWithoutUpload(tester);
+      });
+
+      testWidgets(
+        'Should show the transfer failure toast and never start an upload\n'
+        'When the session exposes no upload-from-url endpoint',
+      (tester) async {
+        // aliceSession carries no upload-from-url capability, so
+        // getUploadFromUrlUri returns null even with a usable jmapUrl.
+        when(mockDynamicUrlInterceptors.jmapUrl)
+            .thenReturn('https://jmap.example.com/jmap');
+
+        await expectTransferFailedWithoutUpload(tester);
+      });
+    });
+
+    group('attachment size validation is injectable:', () {
+      ComposerController buildController({
+        required AttachmentUploadValidationService validationService,
+      }) {
+        return ComposerController(
+          mockLocalFilePickerInteractor,
+          mockLocalImagePickerInteractor,
+          mockGetEmailContentInteractor,
+          mockGetAllIdentitiesInteractor,
+          mockUploadController,
+          mockSaveComposerCacheInteractor,
+          mockDownloadImageAsBase64Interactor,
+          mockTransformHtmlEmailContentInteractor,
+          mockGetServerSettingInteractor,
+          mockCreateNewAndSendEmailInteractor,
+          mockCreateNewAndSaveEmailToDraftsInteractor,
+          mockPrintEmailInteractor,
+          mockComposerRepository,
+          mockSaveTemplateEmailInteractor,
+        )..attachmentUploadValidationService = validationService;
+      }
+
+      MockAttachmentUploadValidationService buildValidationService({required bool allowed}) {
+        final validationService = MockAttachmentUploadValidationService();
+        when(validationService.validateAttachment(
+          context: anyNamed('context'),
+          attachment: anyNamed('attachment'),
+          onAllowed: anyNamed('onAllowed'),
+        )).thenAnswer((invocation) async {
+          if (allowed) {
+            (invocation.namedArguments[#onAllowed] as VoidCallback).call();
+          }
+        });
+        return validationService;
+      }
+
+      testWidgets(
+          'Should call uploadController.initializeUploadAttachments\n'
+          'When the injected validation service allows the upload', (tester) async {
+        await tester.pumpWidget(WidgetFixtures.makeTestableWidget(child: const SizedBox.shrink()));
+        await tester.pump();
+        final context = tester.element(find.byType(SizedBox));
+
+        final ctrl = buildController(validationService: buildValidationService(allowed: true));
+        final attachment = Attachment(blobId: Id('allowed-attachment'));
+
+        await ctrl.onAttachmentDropZoneListener(context, attachment);
+
+        verify(mockUploadController.initializeUploadAttachments([attachment])).called(1);
+      });
+
+      testWidgets(
+          'Should NOT call uploadController.initializeUploadAttachments\n'
+          'When the injected validation service rejects the upload', (tester) async {
+        await tester.pumpWidget(WidgetFixtures.makeTestableWidget(child: const SizedBox.shrink()));
+        await tester.pump();
+        final context = tester.element(find.byType(SizedBox));
+
+        final ctrl = buildController(validationService: buildValidationService(allowed: false));
+        final attachment = Attachment(blobId: Id('rejected-attachment'));
+
+        await ctrl.onAttachmentDropZoneListener(context, attachment);
+
+        verifyNever(mockUploadController.initializeUploadAttachments([attachment]));
+      });
+    });
+
+    group('buildCreateEmailRequestForAutoSave htmlContent override:', () {
+      // ADR-0086 Layer 1: _saveSnapshotToCache always passes effectiveContent
+      // (fresh or lastKnownHtmlContent fallback) as htmlContent so getText()
+      // is never called a second time inside buildCreateEmailRequestForAutoSave.
+
+      const fallbackHtml = '<p>last known content</p>';
+      const editorHtml = '<p>live editor content</p>';
+
+      void arrangeComposerState() {
+        final args = ComposerArguments(
+          emailActionType: EmailActionType.compose,
+          displayMode: ScreenDisplayMode.normal,
+        );
+        composerController?.composerArguments.value = args;
+        composerController?.currentEmailActionType = EmailActionType.compose;
+        composerController?.richTextMobileTabletController =
+            mockRichTextMobileTabletController;
+        when(mockUploadController.attachmentsUploaded).thenReturn([]);
+        when(mockComposerRepository.removeCollapsedExpandedSignatureEffect(
+          emailContent: anyNamed('emailContent'),
+        )).thenAnswer((i) async =>
+            i.namedArguments[const Symbol('emailContent')] as String);
+      }
+
+      test(
+        'Should use provided htmlContent\n'
+        'When htmlContent is non-empty — getText() must not be called',
+      () async {
+        arrangeComposerState();
+        when(mockRichTextMobileTabletController.htmlEditorApi)
+            .thenReturn(mockHtmlEditorApi);
+        final request = await composerController
+            ?.buildCreateEmailRequestForAutoSave(htmlContent: fallbackHtml);
+
+        expect(request, isNotNull);
+        expect(request?.emailContent, equals(fallbackHtml));
+        verifyNever(mockHtmlEditorApi.getText());
+      });
+
+      test(
+        'Should call getContentInEditor\n'
+        'When htmlContent is null',
+      () async {
+        arrangeComposerState();
+        when(mockRichTextMobileTabletController.htmlEditorApi)
+            .thenReturn(mockHtmlEditorApi);
+        when(mockHtmlEditorApi.getText())
+            .thenAnswer((_) async => editorHtml);
+
+        final request = await composerController
+            ?.buildCreateEmailRequestForAutoSave();
+
+        expect(request, isNotNull);
+        verify(mockHtmlEditorApi.getText()).called(greaterThanOrEqualTo(1));
+      });
+
+      test(
+        'Should use empty string and not call getText()\n'
+        'When htmlContent is empty — ensures _saveSnapshotToCache never triggers a second getText() call',
+      () async {
+        arrangeComposerState();
+        when(mockRichTextMobileTabletController.htmlEditorApi)
+            .thenReturn(mockHtmlEditorApi);
+
+        final request = await composerController
+            ?.buildCreateEmailRequestForAutoSave(htmlContent: '');
+
+        expect(request, isNotNull);
+        expect(request?.emailContent, equals(''));
+        verifyNever(mockHtmlEditorApi.getText());
+      });
+    });
+
+    group('autoRefreshAllAttachments:', () {
+      setUp(() {
+        when(mockUploadController.inlineAttachmentsUploaded).thenReturn([]);
+      });
+
+      test(
+        'should call uploadController.refreshAllAttachments '
+        'when server returns non-empty attachments',
+      () {
+        final serverAttachment = Attachment(
+          blobId: Id('blob-server-1'),
+          name: 'file.png',
+        );
+
+        composerController?.autoRefreshAllAttachments([serverAttachment], []);
+
+        verify(mockUploadController.refreshAllAttachments(
+          [serverAttachment], [],
+        )).called(1);
+      });
+
+      test(
+        'should call uploadController.refreshAllAttachments '
+        'when server returns empty lists and composer has no existing attachments',
+      () {
+        composerController?.initialAttachments = [];
+
+        composerController?.autoRefreshAllAttachments([], []);
+
+        verify(mockUploadController.refreshAllAttachments([], [])).called(1);
+      });
+
+      test(
+        'should skip calling uploadController.refreshAllAttachments '
+        'when server returns empty lists but composer has existing inline attachments',
+      () {
+        final existingInline = Attachment(blobId: Id('existing-inline'));
+        when(mockUploadController.inlineAttachmentsUploaded).thenReturn([existingInline]);
+
+        composerController?.autoRefreshAllAttachments([], []);
+
+        verifyNever(mockUploadController.refreshAllAttachments(any, any));
+      });
+
+      test(
+        'should update currentTemplateEmailId '
+        'when UpdateTemplateEmailSuccess is processed',
+      () async {
+        final newEmailId = EmailId(Id('new-template-id'));
+        final success = UpdateTemplateEmailSuccess(
+          emailId: newEmailId,
+          attachments: [],
+          htmlBodyAttachments: [],
+        );
+
+        when(mockUploadController.inlineAttachmentsUploaded).thenReturn([]);
+        composerController?.initialAttachments = [];
+
+        // Simulate what handleClickSaveAsTemplateButton does on success
+        composerController?.currentTemplateEmailId = success.emailId;
+        composerController?.autoRefreshAllAttachments(
+          success.attachments,
+          success.htmlBodyAttachments,
+        );
+
+        expect(composerController?.currentTemplateEmailId, equals(newEmailId));
+        verify(mockUploadController.refreshAllAttachments([], [])).called(1);
+      });
+    });
+
+    group('setupEmailContent - mailto textEditorWeb:', () {
+      for (final actionType in [
+        EmailActionType.composeFromMailtoUri,
+        EmailActionType.composeFromUnsubscribeMailtoLink,
+      ]) {
+        test(
+          'Should NOT set textEditorWeb\n'
+          'When $actionType with empty body\n'
+          'So that web editor falls back to editorStartTags (2 blank lines before signature)',
+        () async {
+          PlatformInfo.isTestingForWeb = true;
+          try {
+            composerController?.currentEmailActionType = actionType;
+            final arguments = ComposerArguments(
+              emailActionType: actionType,
+              displayMode: ScreenDisplayMode.normal,
+              body: '',
+            );
+
+            await composerController?.setupEmailContent(arguments);
+
+            expect(composerController?.textEditorWeb, isNull);
+          } finally {
+            PlatformInfo.isTestingForWeb = false;
+          }
+        });
+
+        test(
+          'Should set textEditorWeb to the body as escaped plain text\n'
+          'When $actionType with non-empty body',
+        () async {
+          PlatformInfo.isTestingForWeb = true;
+          try {
+            composerController?.currentEmailActionType = actionType;
+            const body = 'Hello from mailto body\nSecond line';
+            final arguments = ComposerArguments(
+              emailActionType: actionType,
+              displayMode: ScreenDisplayMode.normal,
+              body: body,
+            );
+
+            await composerController?.setupEmailContent(arguments);
+
+            expect(
+              composerController?.textEditorWeb,
+              equals('<div>Hello from mailto body<br>Second line</div>'),
+            );
+          } finally {
+            PlatformInfo.isTestingForWeb = false;
+          }
+        });
+
+        test(
+          'Should NOT interpret markup from the mailto body\n'
+          'When $actionType with a body containing HTML',
+        () async {
+          PlatformInfo.isTestingForWeb = true;
+          try {
+            composerController?.currentEmailActionType = actionType;
+            final arguments = ComposerArguments(
+              emailActionType: actionType,
+              displayMode: ScreenDisplayMode.normal,
+              body: '<img src=x onerror="alert(1)">',
+            );
+
+            await composerController?.setupEmailContent(arguments);
+
+            expect(composerController?.textEditorWeb, isNot(contains('<img')));
+            expect(composerController?.textEditorWeb, contains('&lt;img'));
+          } finally {
+            PlatformInfo.isTestingForWeb = false;
+          }
+        });
+      }
+    });
+
+    group('onLocalFileDropZoneListener test:', () {
+      testWidgets(
+        'Should reset localFileDraggableAppState to inActive\n'
+        'When files are dropped onto the composer drop zone',
+      (tester) async {
+        await tester.runAsync(() async {
+          // arrange
+          mockMailboxDashBoardController.localFileDraggableAppState.value =
+            DraggableAppState.active;
+
+          late BuildContext capturedContext;
+          await tester.pumpWidget(WidgetFixtures.makeTestableWidget(
+            child: Builder(builder: (context) {
+              capturedContext = context;
+              return const SizedBox.shrink();
+            }),
+          ));
+          await tester.pump();
+
+          // act
+          // The state is reset synchronously at the very start of the listener,
+          // before any awaited drop processing, so it is already updated right
+          // after the (unawaited) call.
+          composerController?.onLocalFileDropZoneListener(
+            context: capturedContext,
+            details: const DropDoneDetails(
+              files: [],
+              localPosition: Offset.zero,
+              globalPosition: Offset.zero,
+            ),
+            maxWidth: 600,
+          );
+
+          // assert
+          expect(
+            mockMailboxDashBoardController.localFileDraggableAppState.value,
+            DraggableAppState.inActive,
+          );
+
+          // Let the asynchronous drop processing (loading dialog/toast) settle.
+          await tester.pump(const Duration(seconds: 1));
+        });
+      });
+
+      group('error toast:', () {
+        late Directory dropDir;
+
+        setUp(() => dropDir = Directory.systemTemp.createTempSync('composer-drop'));
+        tearDown(() => dropDir.deleteSync(recursive: true));
+
+        Directory folder(String name) => Directory('${dropDir.path}/$name')..createSync();
+
+        testWidgets('Should name the folder When only one folder is dropped', (tester) async {
+          final message = await _dropAndCaptureErrorToast(
+            tester, composerController!, mockAppToast, [XFile(folder('docs').path)]);
+
+          expect(message, 'Cannot upload this folder as attachment');
+        });
+
+        testWidgets('Should name the folders When only folders are dropped', (tester) async {
+          final message = await _dropAndCaptureErrorToast(
+            tester, composerController!, mockAppToast, [XFile(folder('docs').path), XFile(folder('photos').path)]);
+
+          expect(message, 'Cannot upload these folders as attachments');
+        });
+
+        testWidgets('Should show the file toast When nothing is dropped', (tester) async {
+          final message = await _dropAndCaptureErrorToast(tester, composerController!, mockAppToast, []);
+
+          expect(message, 'Can not upload this file as attachments');
+        });
+
+        testWidgets('Should show the file toast When a folder is dropped with a file that cannot be read', (tester) async {
+          final note = File('${dropDir.path}/note.txt')..writeAsStringSync('hello drop');
+
+          final message = await _dropAndCaptureErrorToast(
+            tester, composerController!, mockAppToast, [XFile(folder('docs').path), _SizeFailingXFile(note.path)]);
+
+          expect(message, 'Can not upload this file as attachments');
+        });
+
+        testWidgets('Should name the folder When a folder is dropped with a readable file', (tester) async {
+          final validationService = MockAttachmentUploadValidationService();
+          composerController!.attachmentUploadValidationService = validationService;
+          final note = File('${dropDir.path}/note.txt')..writeAsStringSync('hello drop');
+
+          final message = await _dropAndCaptureErrorToast(
+            tester, composerController!, mockAppToast, [XFile(folder('docs').path), XFile(note.path)]);
+
+          expect(message, 'Cannot upload this folder as attachment');
+          final files = verify(validationService.validateFiles(
+            context: anyNamed('context'),
+            files: captureAnyNamed('files'),
+            onAllowed: anyNamed('onAllowed'),
+          )).captured.single as List<FileInfo>;
+          expect(files.map((file) => file.fileName), ['note.txt']);
+        });
+      });
+    });
+
+    group('isEmailBodyNotReady test:', () {
+      final contentLoaded = Right<Failure, Success>(
+        GetEmailContentSuccess(htmlEmailContent: 'content'),
+      );
+
+      test(
+        'Should return true\n'
+        'When email content is still loading',
+      () {
+        composerController?.isEmailBodyLoaded = true;
+        composerController?.emailContentsViewState.value =
+          Right(GetEmailContentLoading());
+
+        expect(composerController?.isEmailBodyNotReady, isTrue);
+      });
+
+      test(
+        'Should return true\n'
+        'When editor is not loaded on mobile',
+      () {
+        composerController?.isEmailBodyLoaded = false;
+        composerController?.emailContentsViewState.value = contentLoaded;
+
+        expect(composerController?.isEmailBodyNotReady, isTrue);
+      });
+
+      test(
+        'Should return false\n'
+        'When content is loaded and editor is loaded',
+      () {
+        composerController?.isEmailBodyLoaded = true;
+        composerController?.emailContentsViewState.value = contentLoaded;
+
+        expect(composerController?.isEmailBodyNotReady, isFalse);
+      });
+
+      test(
+        'Should return false\n'
+        'When email content loading failed and editor is loaded',
+      () {
+        composerController?.isEmailBodyLoaded = true;
+        composerController?.emailContentsViewState.value =
+          Left(GetEmailContentFailure(Exception('failure')));
+
+        expect(composerController?.isEmailBodyNotReady, isFalse);
+      });
+
+      test(
+        'Should return true\n'
+        'When editor is not loaded on web and composer content is visible',
+      () {
+        PlatformInfo.isTestingForWeb = true;
+        addTearDown(() => PlatformInfo.isTestingForWeb = false);
+        composerController?.isEmailBodyLoaded = false;
+        composerController?.screenDisplayMode.value = ScreenDisplayMode.normal;
+        composerController?.emailContentsViewState.value = contentLoaded;
+
+        expect(composerController?.isEmailBodyNotReady, isTrue);
+      });
+
+      test(
+        'Should return false\n'
+        'When editor is not loaded on web and composer is minimized',
+      () {
+        PlatformInfo.isTestingForWeb = true;
+        addTearDown(() => PlatformInfo.isTestingForWeb = false);
+        composerController?.isEmailBodyLoaded = false;
+        composerController?.screenDisplayMode.value = ScreenDisplayMode.minimize;
+        composerController?.emailContentsViewState.value = contentLoaded;
+
+        expect(composerController?.isEmailBodyNotReady, isFalse);
+      });
+    });
+
+    // A chip menu moves focus from the recipient text field to its FocusScope.
+    group('hasInputFieldFocused on web:', () {
+      setUp(() => PlatformInfo.isTestingForWeb = true);
+      tearDown(() => PlatformInfo.isTestingForWeb = false);
+
+      test(
+        'Should be true\n'
+        'When a recipient FocusScope keeps focus without its text field',
+      () async {
+        composerController!.onEmailAddressFocusChange(PrefixEmailAddress.to, true);
+
+        expect(await composerController!.hasInputFieldFocused(), isTrue);
+      });
+
+      test(
+        'Should be false\n'
+        'When the recipient FocusScope lost focus',
+      () async {
+        composerController!.onEmailAddressFocusChange(PrefixEmailAddress.to, true);
+        composerController!.onEmailAddressFocusChange(PrefixEmailAddress.to, false);
+
+        expect(await composerController!.hasInputFieldFocused(), isFalse);
+      });
+
+      test(
+        'Should be false\n'
+        'When a focused recipient row is deleted',
+      () async {
+        composerController!.onEmailAddressFocusChange(PrefixEmailAddress.cc, true);
+        expect(await composerController!.hasInputFieldFocused(), isTrue);
+
+        composerController!.deleteEmailAddressType(PrefixEmailAddress.cc);
+
+        expect(await composerController!.hasInputFieldFocused(), isFalse);
+      });
+
+      test(
+        'Should be false\n'
+        'When the composer minimizes while a recipient FocusScope has focus',
+      () async {
+        composerController!.onEmailAddressFocusChange(PrefixEmailAddress.to, true);
+        expect(await composerController!.hasInputFieldFocused(), isTrue);
+
+        composerController!.setScreenDisplayMode(ScreenDisplayMode.minimize);
+
+        expect(await composerController!.hasInputFieldFocused(), isFalse);
+      });
+
+      test(
+        'Should be false\n'
+        'When recipient rows collapse while a recipient FocusScope has focus',
+      () async {
+        composerController!.onEmailAddressFocusChange(PrefixEmailAddress.cc, true);
+        expect(await composerController!.hasInputFieldFocused(), isTrue);
+
+        composerController!.hideAllRecipientsFields();
+
+        expect(await composerController!.hasInputFieldFocused(), isFalse);
+      });
+
+      test(
+        'Should be false\n'
+        'When the minimize button is pressed while a recipient FocusScope has focus',
+      () async {
+        composerController!.onEmailAddressFocusChange(PrefixEmailAddress.to, true);
+        expect(await composerController!.hasInputFieldFocused(), isTrue);
+
+        composerController!.displayScreenTypeComposerAction(ScreenDisplayMode.minimize);
+
+        expect(await composerController!.hasInputFieldFocused(), isFalse);
+      });
+
+      test(
+        'Should be false\n'
+        'When recipient rows collapse to To while a recipient FocusScope has focus',
+      () async {
+        composerController!.onEmailAddressFocusChange(PrefixEmailAddress.cc, true);
+        expect(await composerController!.hasInputFieldFocused(), isTrue);
+
+        composerController!.hideAllRecipientsFieldsExceptTo();
+
+        expect(await composerController!.hasInputFieldFocused(), isFalse);
+      });
+
+      test(
+        'Should be false\n'
+        'When mobile recipient inputs are enabled while a recipient FocusScope has focus',
+      () async {
+        composerController!.onEmailAddressFocusChange(PrefixEmailAddress.cc, true);
+        expect(await composerController!.hasInputFieldFocused(), isTrue);
+
+        composerController!.handleEnableRecipientsInputOnMobileAction(true);
+
+        expect(await composerController!.hasInputFieldFocused(), isFalse);
+      });
+    });
+
+    group('isEditedEmailContentLoadFailed test:', () {
+      const editingActionTypes = [
+        EmailActionType.editDraft,
+        EmailActionType.editAsNewEmail,
+        EmailActionType.reopenComposerBrowser,
+        EmailActionType.restoreComposerFromPersistentCache,
+      ];
+
+      for (final actionType in editingActionTypes) {
+        test(
+          'Should return true\n'
+          'When email content loading failed for $actionType',
+        () {
+          composerController?.currentEmailActionType = actionType;
+          composerController?.emailContentsViewState.value =
+            Left(GetEmailContentFailure(Exception('failure')));
+
+          expect(composerController?.isEditedEmailContentLoadFailed, isTrue);
+        });
+
+        test(
+          'Should return false\n'
+          'When email content is empty (EmptyEmailContentException) for $actionType',
+        () {
+          composerController?.currentEmailActionType = actionType;
+          composerController?.emailContentsViewState.value =
+            Left(GetEmailContentFailure(EmptyEmailContentException()));
+
+          expect(composerController?.isEditedEmailContentLoadFailed, isFalse);
+        });
+      }
+
+      test(
+        'Should return false\n'
+        'When email content loading failed for a non editing action type',
+      () {
+        composerController?.currentEmailActionType = EmailActionType.reply;
+        composerController?.emailContentsViewState.value =
+          Left(GetEmailContentFailure(Exception('failure')));
+
+        expect(composerController?.isEditedEmailContentLoadFailed, isFalse);
+      });
+
+      test(
+        'Should return false\n'
+        'When email content is loaded while editing a draft',
+      () {
+        composerController?.currentEmailActionType = EmailActionType.editDraft;
+        composerController?.emailContentsViewState.value =
+          Right(GetEmailContentSuccess(htmlEmailContent: 'content'));
+
+        expect(composerController?.isEditedEmailContentLoadFailed, isFalse);
+      });
+
+      test(
+        'Should return false\n'
+        'When email content is still loading while editing a draft',
+      () {
+        composerController?.currentEmailActionType = EmailActionType.editDraft;
+        composerController?.emailContentsViewState.value =
+          Right(GetEmailContentLoading());
+
+        expect(composerController?.isEditedEmailContentLoadFailed, isFalse);
+      });
+    });
+
+    group('handleClickSendButton guards on email body test:', () {
+      Future<BuildContext> pumpContext(WidgetTester tester) async {
+        late BuildContext capturedContext;
+        await tester.pumpWidget(WidgetFixtures.makeTestableWidget(
+          child: Builder(builder: (context) {
+            capturedContext = context;
+            return const SizedBox.shrink();
+          }),
+        ));
+        await tester.pump();
+        return capturedContext;
+      }
+
+      void arrangeOtherwiseSendableEmail() {
+        final validationService = MockAttachmentUploadValidationService();
+        when(validationService.isExceededMaxSizeAttachmentsPerEmail()).thenReturn(false);
+        when(mockUploadController.allUploadAttachmentsCompleted).thenReturn(true);
+        composerController!
+          ..attachmentUploadValidationService = validationService
+          ..isEnableEmailSendButton.value = true
+          ..subjectEmail.value = 'subject';
+      }
+
+      void showBobWith(Set<CapabilityIdentifier> capabilities) {
+        mockMailboxDashBoardController.currentSession =
+            DelegationFixtures.sessionWithBobCapabilities(capabilities);
+        mockMailboxDashBoardController.shownAccountIdOverride = DelegationFixtures.bobAccountId;
+        addTearDown(() {
+          mockMailboxDashBoardController.currentSession = SessionFixtures.aliceSession;
+          mockMailboxDashBoardController.shownAccountIdOverride = null;
+        });
+      }
+
+      testWidgets(
+        'Should show the sending not allowed dialog and not send the email\n'
+        'When send is clicked while the shown mailbox has no submission capability',
+      (tester) async {
+        final context = await pumpContext(tester);
+        arrangeOtherwiseSendableEmail();
+        composerController?.isEmailBodyLoaded = true;
+        showBobWith({CapabilityIdentifier.jmapMail});
+
+        composerController?.handleClickSendButton(context);
+        await tester.pumpAndSettle();
+
+        expect(
+          find.text(AppLocalizations.of(context).sendingNotAllowedFromThisMailbox),
+          findsOneWidget,
+        );
+        verifyNever(mockCreateNewAndSendEmailInteractor.execute(
+          createEmailRequest: anyNamed('createEmailRequest'),
+        ));
+      });
+
+      testWidgets(
+        'Should go on to the next send check\n'
+        'When send is clicked while the shown mailbox has the submission capability',
+      (tester) async {
+        final context = await pumpContext(tester);
+        arrangeOtherwiseSendableEmail();
+        composerController?.isEmailBodyLoaded = true;
+        composerController?.emailContentsViewState.value =
+          Right(GetEmailContentLoading());
+        showBobWith({CapabilityIdentifier.jmapMail, CapabilityIdentifier.jmapSubmission});
+
+        composerController?.handleClickSendButton(context);
+        await tester.pumpAndSettle();
+
+        expect(
+          find.text(AppLocalizations.of(context).messageDialogSendEmailContentLoading),
+          findsOneWidget,
+        );
+        expect(
+          find.text(AppLocalizations.of(context).sendingNotAllowedFromThisMailbox),
+          findsNothing,
+        );
+      });
+
+      testWidgets(
+        'Should show the content loading dialog and not send the email\n'
+        'When send is clicked while email content is still loading',
+      (tester) async {
+        final context = await pumpContext(tester);
+        arrangeOtherwiseSendableEmail();
+        composerController?.isEmailBodyLoaded = true;
+        composerController?.emailContentsViewState.value =
+          Right(GetEmailContentLoading());
+
+        composerController?.handleClickSendButton(context);
+        await tester.pumpAndSettle();
+
+        expect(
+          find.text(AppLocalizations.of(context).messageDialogSendEmailContentLoading),
+          findsOneWidget,
+        );
+        verifyNever(mockCreateNewAndSendEmailInteractor.execute(
+          createEmailRequest: anyNamed('createEmailRequest'),
+        ));
+      });
+
+      testWidgets(
+        'Should show the content load failed dialog and not send the email\n'
+        'When send is clicked after draft content failed to load',
+      (tester) async {
+        final context = await pumpContext(tester);
+        arrangeOtherwiseSendableEmail();
+        composerController?.isEmailBodyLoaded = true;
+        composerController?.currentEmailActionType = EmailActionType.editDraft;
+        composerController?.emailContentsViewState.value =
+          Left(GetEmailContentFailure(Exception('failure')));
+
+        composerController?.handleClickSendButton(context);
+        await tester.pumpAndSettle();
+
+        expect(
+          find.text(AppLocalizations.of(context).messageDialogSendEmailContentLoadFailed),
+          findsOneWidget,
+        );
+        verifyNever(mockCreateNewAndSendEmailInteractor.execute(
+          createEmailRequest: anyNamed('createEmailRequest'),
+        ));
+      });
+
+      Future<void> expectGuardDialogShownAgainAfterDismiss(
+        WidgetTester tester,
+        BuildContext context,
+        String message,
+      ) async {
+        composerController?.handleClickSendButton(context);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(AppLocalizations.of(context).got_it));
+        await tester.pumpAndSettle();
+        expect(find.text(message), findsNothing);
+
+        composerController?.handleClickSendButton(context);
+        await tester.pumpAndSettle();
+
+        expect(find.text(message), findsOneWidget);
+      }
+
+      testWidgets(
+        'Should show the content loading dialog again\n'
+        'When send is clicked again after dismissing the content loading dialog',
+      (tester) async {
+        final context = await pumpContext(tester);
+        arrangeOtherwiseSendableEmail();
+        composerController?.isEmailBodyLoaded = true;
+        composerController?.emailContentsViewState.value =
+          Right(GetEmailContentLoading());
+
+        await expectGuardDialogShownAgainAfterDismiss(
+          tester,
+          context,
+          AppLocalizations.of(context).messageDialogSendEmailContentLoading,
+        );
+      });
+
+      testWidgets(
+        'Should show the content load failed dialog again\n'
+        'When send is clicked again after dismissing the content load failed dialog',
+      (tester) async {
+        final context = await pumpContext(tester);
+        arrangeOtherwiseSendableEmail();
+        composerController?.isEmailBodyLoaded = true;
+        composerController?.currentEmailActionType = EmailActionType.editDraft;
+        composerController?.emailContentsViewState.value =
+          Left(GetEmailContentFailure(Exception('failure')));
+
+        await expectGuardDialogShownAgainAfterDismiss(
+          tester,
+          context,
+          AppLocalizations.of(context).messageDialogSendEmailContentLoadFailed,
+        );
+      });
+
+      testWidgets(
+        'Should send the email again\n'
+        'When send is clicked again after dismissing the domain activation pending dialog',
+      (tester) async {
+        final context = await pumpContext(tester);
+        arrangeOtherwiseSendableEmail();
+        composerController?.isEmailBodyLoaded = true;
+        composerController?.composerArguments.value = ComposerArguments();
+        when(mockCreateNewAndSendEmailInteractor.execute(
+          createEmailRequest: anyNamed('createEmailRequest'),
+        )).thenAnswer((_) => Stream.value(
+          Left(SendEmailFailure(exception: ForbiddenToSendException())),
+        ));
+
+        composerController?.handleClickSendButton(context);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(LinagoraDialog.primaryActionKey));
+        await tester.pumpAndSettle();
+        expect(find.byType(DomainActivationPendingDialog), findsNothing);
+
+        composerController?.handleClickSendButton(context);
+        await tester.pumpAndSettle();
+
+        expect(find.byType(DomainActivationPendingDialog), findsOneWidget);
+        verify(mockCreateNewAndSendEmailInteractor.execute(
+          createEmailRequest: anyNamed('createEmailRequest'),
+        )).called(2);
+        verify(mockMailboxDashBoardController
+            .deleteEmailPermanentlyInBackground(null))
+            .called(2);
+      });
+    });
+
+    group('setupEmailRequestReadReceiptFlag:', () {
+      // Extension reads capabilityServerSettings off the session (not a mockable member).
+      Session sessionWithServerSettings() {
+        final base = SessionFixtures.aliceSession;
+        final alice = base.accounts[AccountFixtures.aliceAccountId]!;
+        return Session(
+          {
+            ...base.capabilities,
+            capabilityServerSettings: DefaultCapability(<String, dynamic>{}),
+          },
+          {
+            AccountFixtures.aliceAccountId: Account(
+              alice.name,
+              alice.isPersonal,
+              alice.isReadOnly,
+              {
+                ...alice.accountCapabilities,
+                capabilityServerSettings: DefaultCapability(<String, dynamic>{}),
+              },
+            ),
+          },
+          {
+            ...base.primaryAccounts,
+            capabilityServerSettings: AccountFixtures.aliceAccountId,
+          },
+          base.username,
+          base.apiUrl,
+          base.downloadUrl,
+          base.uploadUrl,
+          base.eventSourceUrl,
+          base.state,
+        );
+      }
+
+      setUp(() {
+        mockMailboxDashBoardController.currentSession = sessionWithServerSettings();
+        when(mockComposerRepository.removeCollapsedExpandedSignatureEffect(
+          emailContent: anyNamed('emailContent'),
+        )).thenAnswer((_) async => '');
+        when(mockUploadController.attachmentsUploaded).thenReturn([]);
+        composerController!.currentEmailActionType = EmailActionType.compose;
+        composerController!.hasRequestReadReceipt.value = false;
+      });
+
+      test(
+        'SHOULD NOT call getServerSettingInteractor and keep hasRequestReadReceipt false '
+        'WHEN a delegated account is shown',
+        () async {
+          mockMailboxDashBoardController.shownAccountCapabilitiesOverride =
+              ShownAccountCapabilities.of(ActiveAccount.delegated(
+            DelegationFixtures.session(),
+            DelegationFixtures.bobAccountId,
+          ));
+
+          composerController!.setupEmailRequestReadReceiptFlag(
+            ComposerArguments(emailActionType: EmailActionType.compose),
+          );
+          await pumpEventQueue();
+
+          verifyNever(mockGetServerSettingInteractor.execute(any));
+          expect(composerController!.hasRequestReadReceipt.value, isFalse);
+        },
+      );
+
+      test(
+        'SHOULD call getServerSettingInteractor with Alice accountId and follow the setting '
+        'WHEN my own account is shown',
+        () async {
+          mockMailboxDashBoardController.shownAccountCapabilitiesOverride =
+              ShownAccountCapabilities.of(
+            ActiveAccount.personal(DelegationFixtures.session()),
+          );
+          when(mockGetServerSettingInteractor.execute(any)).thenAnswer(
+            (_) => Stream.fromIterable([
+              Right(GettingServerSetting()),
+              Right(GetServerSettingSuccess(
+                TMailServerSettingOptions(alwaysReadReceipts: true),
+              )),
+            ]),
+          );
+
+          composerController!.setupEmailRequestReadReceiptFlag(
+            ComposerArguments(emailActionType: EmailActionType.compose),
+          );
+          await pumpEventQueue();
+
+          verify(mockGetServerSettingInteractor.execute(DelegationFixtures.aliceAccountId))
+              .called(1);
+          expect(composerController!.hasRequestReadReceipt.value, isTrue);
+        },
+      );
+    });
+
+    group('getAllIdentitiesAsSynchronize:', () {
+      final serverDefault = Identity(
+        id: IdentityId(Id('server-default')),
+        name: 'Server default',
+        email: DelegationFixtures.bobAddress,
+        mayDelete: false,
+      );
+      final editable = Identity(
+        id: IdentityId(Id('editable')),
+        name: 'Editable',
+        email: DelegationFixtures.bobAddress,
+        mayDelete: true,
+      );
+
+      final bobShown = ActiveAccount.delegated(
+        DelegationFixtures.session(),
+        DelegationFixtures.bobAccountId,
+      );
+
+      void arrangeShownAccount(ActiveAccount shown, List<Identity> identities) {
+        addTearDown(() {
+          mockMailboxDashBoardController.currentAccountId = AccountFixtures.aliceAccountId;
+          mockMailboxDashBoardController.currentSession = SessionFixtures.aliceSession;
+          mockMailboxDashBoardController.shownAccountCapabilitiesOverride =
+              ShownAccountCapabilities.of(null);
+        });
+        mockMailboxDashBoardController.currentAccountId = shown.accountId;
+        mockMailboxDashBoardController.currentSession = shown.session;
+        mockMailboxDashBoardController.shownAccountCapabilitiesOverride =
+            ShownAccountCapabilities.of(shown);
+        when(mockGetAllIdentitiesInteractor.execute(any, shown.accountId)).thenAnswer(
+          (_) => Stream.value(Right(GetAllIdentitiesSuccess(identities, null))),
+        );
+      }
+
+      test(
+        'SHOULD offer the server default identities '
+        'WHEN a delegated account that has no editable identity is shown',
+        () async {
+          arrangeShownAccount(bobShown, [serverDefault]);
+
+          await composerController!.getAllIdentitiesAsSynchronize();
+
+          expect(composerController!.listFromIdentities, [serverDefault]);
+        },
+      );
+
+      test(
+        'SHOULD offer only the editable identities '
+        'WHEN a delegated account that has some is shown',
+        () async {
+          arrangeShownAccount(bobShown, [serverDefault, editable]);
+
+          await composerController!.getAllIdentitiesAsSynchronize();
+
+          expect(composerController!.listFromIdentities, [editable]);
+        },
+      );
+
+      test(
+        'SHOULD NOT offer the server default identities '
+        'WHEN my own account is shown',
+        () async {
+          arrangeShownAccount(ActiveAccount.personal(DelegationFixtures.session()), [serverDefault]);
+
+          await composerController!.getAllIdentitiesAsSynchronize();
+
+          expect(composerController!.listFromIdentities, isEmpty);
+          verify(mockGetAllIdentitiesInteractor.execute(any, DelegationFixtures.aliceAccountId))
+              .called(1);
+        },
+      );
+
+      test(
+        'SHOULD offer the server default identities of a refetch '
+        'WHEN a delegated account that has no editable identity is shown',
+        () {
+          arrangeShownAccount(bobShown, [serverDefault]);
+
+          composerController!.handleSuccessViewState(
+            GetAllIdentitiesSuccess([serverDefault], null),
+          );
+
+          expect(composerController!.listFromIdentities, [serverDefault]);
+        },
+      );
+    });
+
+    group('onKeyboardShortcutDispose:', () {
+      testWidgets(
+        'SHOULD NOT cut the composer focus subtree before the composer view unmounts '
+        'WHEN a recipient scope is still marked for focus',
+        (tester) async {
+          PlatformInfo.isTestingForWeb = true;
+          addTearDown(() => PlatformInfo.isTestingForWeb = false);
+          composerController!.onKeyboardShortcutInit();
+          final recipientFocusNode = FocusNode();
+          addTearDown(recipientFocusNode.dispose);
+          final isComposerMounted = ValueNotifier(true);
+          addTearDown(isComposerMounted.dispose);
+
+          await tester.pumpWidget(ValueListenableBuilder<bool>(
+            valueListenable: isComposerMounted,
+            builder: (_, mounted, __) {
+              if (!mounted) {
+                // Like a provider listener unfocusing during the build of the frame that unmounts the composer.
+                recipientFocusNode.unfocus();
+                return const SizedBox();
+              }
+              return Focus(
+                focusNode: composerController!.keyboardShortcutFocusNode,
+                child: FocusScope(
+                  child: Focus(
+                    focusNode: recipientFocusNode,
+                    child: const SizedBox(),
+                  ),
+                ),
+              );
+            },
+          ));
+          recipientFocusNode.requestFocus();
+          await tester.pump();
+
+          final keyboardShortcutFocusNode = composerController!.keyboardShortcutFocusNode!;
+          composerController!.onKeyboardShortcutDispose();
+          isComposerMounted.value = false;
+          await tester.pump();
+
+          expect(tester.takeException(), isNull);
+          expect(recipientFocusNode.hasFocus, isFalse);
+          expect(
+            () => ChangeNotifier.debugAssertNotDisposed(keyboardShortcutFocusNode),
+            throwsFlutterError,
+          );
+        },
+      );
+    });
+  });
+}

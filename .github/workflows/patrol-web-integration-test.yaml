@@ -1,0 +1,24 @@
+name: Web integration tests
+
+on:
+  pull_request:
+    paths-ignore:
+      - ".github/**"
+      - "docs"
+      - "Jenkinsfile"
+      - "**/*.md"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  web_integration_test:
+    # the reusable job requests id-token
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/reusable-web-integration-test.yaml

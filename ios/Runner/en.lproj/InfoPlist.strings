@@ -1,0 +1,6 @@
+/* The home-screen name and the name Spotlight matches, in this language
+   (branding/README.md, «Search names»). English on a phone set to English,
+   Arabic on every other, as for «فنانة للأعمال» and «فنانة»; Info.plist
+   keeps the Arabic one as the base. */
+"CFBundleDisplayName" = "Fannana Mail";
+"CFBundleName" = "Fannana Mail";

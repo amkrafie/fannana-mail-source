@@ -1,0 +1,11 @@
+<resources>
+    <!-- The home-screen name, which launchers search, in the phone's language:
+         Arabic here for every language but English (values-en), as for
+         «فنانة للأعمال» and «فنانة». -->
+    <string name="app_name">بريد فنانة</string>
+    <!-- Both names in one line, never translated: the label of the static
+         shortcut (xml/shortcuts.xml), so a launcher that searches shortcuts
+         finds the app in either language. Best effort: not every launcher
+         searches shortcuts (Pixel's does). -->
+    <string name="app_search_names" translatable="false">Fannana Mail · بريد فنانة</string>
+</resources>

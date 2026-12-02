@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One static shortcut whose label carries both names
+     (values/strings.xml app_search_names), on every launcher alias: a
+     launcher that searches app shortcuts finds «بريد فنانة» by its English
+     name on an Arabic phone and the other way round. Best effort: the app's
+     own label is searched only in the phone's language, and not every
+     launcher searches shortcuts. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="open_mail"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/app_search_names"
+        android:shortcutLongLabel="@string/app_search_names">
+        <intent
+            android:action="android.intent.action.MAIN"
+            android:targetPackage="net.fannana.mail"
+            android:targetClass="com.linagora.android.tmail.MainActivity" />
+    </shortcut>
+</shortcuts>

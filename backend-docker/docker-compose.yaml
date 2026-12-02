@@ -1,0 +1,34 @@
+version: "3"
+
+services:
+  tmail-backend:
+    image: linagora/tmail-backend:memory-1.0.23.1
+    container_name: tmail-backend
+    labels:
+      - tmail.ci.node=${NODE_NAME:-}
+    volumes:
+      - ./jwt_publickey:/root/conf/jwt_publickey
+      - ./jwt_privatekey:/root/conf/jwt_privatekey
+      - ./mailetcontainer.xml:/root/conf/mailetcontainer.xml
+      - ./imapserver.xml:/root/conf/imapserver.xml
+      - ./jmap.properties:/root/conf/jmap.properties
+      - ./deletedMessageVault.properties:/root/conf/deletedMessageVault.properties
+      - ./listeners.xml:/root/conf/listeners.xml
+      - ./linagora-ecosystem.properties:/root/conf/linagora-ecosystem.properties
+      - ./openpaas.properties:/root/conf/openpaas.properties
+      - ../provisioning/integration_test/provisioning.sh:/root/conf/integration_test/provisioning.sh
+      - ../provisioning/integration_test/backup.zip:/root/conf/integration_test/backup.zip
+    ports:
+      - "80:80"
+      - "8000:8000"
+    environment:
+      - DOMAIN=example.com
+    # openpaas.properties names hosts that do not exist here; refuse at once instead of waiting on DNS (4 s SERVFAIL per flagged email on CI)
+    extra_hosts:
+      - "esn:127.0.0.1"
+      - "esn_sabre:127.0.0.1"
+    networks:
+      - tmail
+
+networks:
+  tmail:

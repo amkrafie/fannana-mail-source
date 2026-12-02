@@ -1,0 +1,131 @@
+# Upstream watcher.
+#
+# Once a day, checks the upstream project this repo is built on for new
+# commits. When there are any, it merges them onto a branch
+# `upstream-sync/<upstream sha>` and opens a pull request for review. If the
+# merge conflicts with our own changes, it opens an issue listing the new
+# commits and the conflicting files instead. It never pushes to the default
+# branch.
+#
+# Setup (once):
+# 1. Settings > Actions > General > Workflow permissions: allow GitHub Actions
+#    to create and approve pull requests.
+# 2. Optional: add a fine-grained token with Contents, Pull requests and
+#    Issues write access as the secret UPSTREAM_SYNC_TOKEN. Pull requests
+#    opened with the default GITHUB_TOKEN do not start CI; ones opened with
+#    this token do.
+# 3. Optional repository variables: UPSTREAM_REPOSITORY, UPSTREAM_BRANCH.
+
+name: Upstream watch
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+concurrency:
+  group: upstream-watch
+  cancel-in-progress: false
+
+env:
+  UPSTREAM_REPOSITORY: ${{ vars.UPSTREAM_REPOSITORY || 'linagora/tmail-flutter' }}
+  UPSTREAM_BRANCH: ${{ vars.UPSTREAM_BRANCH || 'master' }}
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.UPSTREAM_SYNC_TOKEN || github.token }}
+
+      - name: Check upstream and open a pull request or issue
+        env:
+          GH_TOKEN: ${{ secrets.UPSTREAM_SYNC_TOKEN || github.token }}
+          BASE: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          git config user.name "upstream-watch[bot]"
+          git config user.email "upstream-watch@users.noreply.github.com"
+
+          git remote add upstream "https://github.com/${UPSTREAM_REPOSITORY}.git"
+          git fetch --no-tags upstream "${UPSTREAM_BRANCH}"
+          UP_SHA=$(git rev-parse FETCH_HEAD)
+          SHORT=${UP_SHA:0:9}
+          BRANCH="upstream-sync/${SHORT}"
+          echo "Upstream ${UPSTREAM_REPOSITORY}@${UPSTREAM_BRANCH} is ${UP_SHA}"
+
+          if git merge-base --is-ancestor "${UP_SHA}" "origin/${BASE}"; then
+            echo "Nothing new upstream."
+            exit 0
+          fi
+
+          # Already proposed?
+          if gh pr list --state open --head "${BRANCH}" --json number --jq 'length' | grep -qv '^0$'; then
+            echo "A pull request for ${BRANCH} is already open."
+            exit 0
+          fi
+
+          if ! MB=$(git merge-base "${UP_SHA}" "origin/${BASE}"); then
+            MB=""
+          fi
+
+          if [ -n "${MB}" ]; then
+            RANGE="${MB}..${UP_SHA}"
+          else
+            RANGE="${UP_SHA}~30..${UP_SHA}"
+          fi
+          COUNT=$(git rev-list --count "${RANGE}" 2>/dev/null || echo "?")
+
+          {
+            echo "New commits in [${UPSTREAM_REPOSITORY}](https://github.com/${UPSTREAM_REPOSITORY}) since our last sync: **${COUNT}**."
+            echo
+            echo "### Commits"
+            git log --no-merges --format='- %h %s (%an, %as)' "${RANGE}" | head -200 || true
+            echo
+            echo "### Files changed upstream"
+            echo '```'
+            git diff --stat=120 "${RANGE}" | tail -60 || true
+            echo '```'
+          } > /tmp/summary.md
+
+          git checkout -b "${BRANCH}" "origin/${BASE}"
+          if [ -n "${MB}" ] && git merge --no-ff --no-edit -m "Merge upstream ${UPSTREAM_REPOSITORY}@${SHORT}" "${UP_SHA}"; then
+            git push origin "${BRANCH}"
+            {
+              cat /tmp/summary.md
+              echo
+              echo "Merged automatically onto \`${BASE}\` without conflicts. Review the changes against our own (Fannana) changes before merging; check new database migrations and new settings in particular."
+            } > /tmp/body.md
+            gh pr create --base "${BASE}" --head "${BRANCH}" \
+              --title "Upstream update: ${UPSTREAM_REPOSITORY}@${SHORT}" \
+              --body-file /tmp/body.md
+          else
+            CONFLICTS=$(git diff --name-only --diff-filter=U 2>/dev/null || true)
+            git merge --abort 2>/dev/null || true
+            TITLE="Upstream update needs a manual merge: ${UPSTREAM_REPOSITORY}@${SHORT}"
+            if gh issue list --state open --search "in:title \"${TITLE}\"" --json number --jq 'length' | grep -qv '^0$'; then
+              echo "Issue already open."
+              exit 0
+            fi
+            {
+              cat /tmp/summary.md
+              echo
+              if [ -z "${MB}" ]; then
+                echo "No common history with upstream was found, so this could not be merged automatically."
+              else
+                echo "### Conflicting files"
+                echo "${CONFLICTS}" | sed 's/^/- /'
+                echo
+                echo "Merge \`${UP_SHA}\` into a branch by hand (or ask Claude to), keeping our Fannana changes."
+              fi
+            } > /tmp/body.md
+            gh issue create --title "${TITLE}" --body-file /tmp/body.md
+          fi
