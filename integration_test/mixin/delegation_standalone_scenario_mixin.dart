@@ -23,7 +23,9 @@ mixin DelegationStandaloneScenarioMixin on BaseTestScenario {
 
     await robots.mailboxMenuRobot().openSetting();
     await settingsRobot.openSettingsDetail(AccountMenuItem.preferences);
-    await preferencesRobot.ensureDelegationPreferenceReady();
+    await preferencesRobot.ensureDelegationPreferenceReady(
+      optionTitle: l10n.delegation,
+    );
     await preferencesRobot.togglePreferenceOption(l10n.delegation);
     await preferencesRobot.expectPreferenceOption(
       l10n.delegation,

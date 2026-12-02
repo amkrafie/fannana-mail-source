@@ -9,6 +9,13 @@ on:
 
 env:
   FLUTTER_VERSION: 3.47.9
+  # Override the script defaults (WEB_WORKERS=3, POOL_SIZE=5): the 2-vCPU
+  # hosted runner saturates at 3 workers (cgroup cpu.pressure some avg300
+  # ~93% at job end in runs 46844649383 and 46982598949) and the failure
+  # victims change from run to run under that load, so trade wall-clock for
+  # deterministic green. Slower, on purpose.
+  WEB_WORKERS: 2
+  POOL_SIZE: 3
 
 permissions:
   contents: read

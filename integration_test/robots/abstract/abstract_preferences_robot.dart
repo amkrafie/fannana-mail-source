@@ -1,6 +1,9 @@
 abstract class AbstractPreferencesRobot {
-  /// Setup so Delegation is visible. Today: 7-tap reveal; later: no-op.
-  Future<void> ensureDelegationPreferenceReady();
+  /// Taps the reveal control enough times to enable the experimental
+  /// preferences, then verifies the target preference tile (whose key is the
+  /// localized title, e.g. `ValueKey('Delegation')`) is on screen. Retries
+  /// with a fresh tap window when a sequence fails to reveal.
+  Future<void> ensureDelegationPreferenceReady({required String optionTitle});
 
   Future<void> togglePreferenceOption(String title);
   Future<void> expectPreferenceOption(String title, {required bool switchedOn});

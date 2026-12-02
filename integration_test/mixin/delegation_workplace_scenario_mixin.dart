@@ -38,7 +38,9 @@ mixin DelegationWorkplaceScenarioMixin on BaseTestScenario {
     await $(ValueKey(ProfileSettingActionType.manageAccount.name)).tap();
     await $.pumpAndTrySettle();
     await settingsRobot.openSettingsDetail(AccountMenuItem.preferences);
-    await preferencesRobot.ensureDelegationPreferenceReady();
+    await preferencesRobot.ensureDelegationPreferenceReady(
+      optionTitle: l10n.delegation,
+    );
     await preferencesRobot.togglePreferenceOption(l10n.delegation);
     await preferencesRobot.expectPreferenceOption(
       l10n.delegation,

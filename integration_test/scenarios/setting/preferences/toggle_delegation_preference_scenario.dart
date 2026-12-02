@@ -15,9 +15,14 @@ class ToggleDelegationPreferenceScenario extends BaseTestScenario {
 
     await robots.mailboxMenuRobot().openSetting();
     await settingsRobot.openSettingsDetail(AccountMenuItem.preferences);
-    await preferencesRobot.ensureDelegationPreferenceReady();
+    await preferencesRobot.ensureDelegationPreferenceReady(
+      optionTitle: delegation,
+    );
 
-    await preferencesRobot.expectPreferenceOption(delegation, switchedOn: false);
+    await preferencesRobot.expectPreferenceOption(
+      delegation,
+      switchedOn: false,
+    );
 
     await preferencesRobot.togglePreferenceOption(delegation);
     await _reopenPreferences(settingsRobot);
@@ -25,7 +30,10 @@ class ToggleDelegationPreferenceScenario extends BaseTestScenario {
 
     await preferencesRobot.togglePreferenceOption(delegation);
     await _reopenPreferences(settingsRobot);
-    await preferencesRobot.expectPreferenceOption(delegation, switchedOn: false);
+    await preferencesRobot.expectPreferenceOption(
+      delegation,
+      switchedOn: false,
+    );
   }
 
   Future<void> _reopenPreferences(AbstractSettingsRobot settingsRobot) async {
